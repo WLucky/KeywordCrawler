@@ -264,6 +264,9 @@ class DouYinClient(AbstractApiClient, ProxyRefreshMixin):
             comments_has_more = comments_res.get("has_more", 0)
             comments_cursor = comments_res.get("cursor", 0)
             comments = comments_res.get("comments", [])
+            # 确保 comments 不是 None
+            if comments is None:
+                comments = []
             if not comments:
                 continue
             if total_fetched + len(comments) > max_count:
@@ -292,6 +295,9 @@ class DouYinClient(AbstractApiClient, ProxyRefreshMixin):
                         sub_comments_has_more = sub_comments_res.get("has_more", 0)
                         sub_comments_cursor = sub_comments_res.get("cursor", 0)
                         sub_comments = sub_comments_res.get("comments", [])
+                        # 确保 sub_comments 不是 None
+                        if sub_comments is None:
+                            sub_comments = []
 
                         if not sub_comments:
                             continue

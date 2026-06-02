@@ -409,6 +409,9 @@ class BilibiliClient(AbstractApiClient, ProxyRefreshMixin):
                 break
 
             comment_list: List[Dict] = comments_res.get("replies", [])
+            # 确保 comment_list 不是 None
+            if comment_list is None:
+                comment_list = []
 
             # Check if is_end and next exist
             if "is_end" not in cursor_info or "next" not in cursor_info:
@@ -421,7 +424,7 @@ class BilibiliClient(AbstractApiClient, ProxyRefreshMixin):
             if not isinstance(is_end, bool):
                 utils.logger.warning(f"[BilibiliClient.get_video_all_comments] 'is_end' is not a boolean for video_id: {video_id}. Assuming end of comments.")
                 is_end = True
-            if total_fetched + len(comment_list) > max_count:
+            if comment_list and total_fetched + len(comment_list) > max_count:
                 comment_list = comment_list[:max_count - total_fetched]
             if is_fetch_sub_comments and comment_list:
                 remaining = max_count - total_fetched - len(comment_list)
@@ -436,9 +439,11 @@ class BilibiliClient(AbstractApiClient, ProxyRefreshMixin):
             if callback and comment_list:
                 await callback(video_id, comment_list)
             await asyncio.sleep(crawl_interval)
-            total_fetched += len(comment_list)
+            if comment_list:
+                total_fetched += len(comment_list)
             if not is_fetch_sub_comments:
-                result.extend(comment_list)
+                if comment_list:
+                    result.extend(comment_list)
                 continue
         return result
 
@@ -469,6 +474,9 @@ class BilibiliClient(AbstractApiClient, ProxyRefreshMixin):
         while total_fetched < max_count:
             result = await self.get_video_level_two_comments(video_id, level_one_comment_id, pn, ps, order_mode)
             comment_list: List[Dict] = result.get("replies", [])
+            # 确保 comment_list 不是 None
+            if comment_list is None:
+                comment_list = []
             if not comment_list:
                 break
             if total_fetched + len(comment_list) > max_count:
@@ -477,7 +485,9 @@ class BilibiliClient(AbstractApiClient, ProxyRefreshMixin):
                 await callback(video_id, comment_list)
             await asyncio.sleep(crawl_interval)
             total_fetched += len(comment_list)
-            if (int(result["page"]["count"]) <= pn * ps):
+            # 安全获取 page 信息
+            page_info = result.get("page", {})
+            if page_info and int(page_info.get("count", 0)) <= pn * ps:
                 break
 
             pn += 1
