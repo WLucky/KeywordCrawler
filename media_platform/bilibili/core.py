@@ -226,6 +226,10 @@ class BilibiliCrawler(AbstractCrawler):
         bili_limit_count = 20  # bilibili limit page fixed value
         user_max_notes = config.CRAWLER_MAX_NOTES_COUNT  # 保存用户设置的抓取数量
         start_page = config.START_PAGE  # start page number
+        
+        # 用于存储已处理的视频ID，实现不同关键词之间的去重
+        processed_video_ids = set()
+        
         for keyword in config.KEYWORDS.split(","):
             source_keyword_var.set(keyword)
             utils.logger.info(f"[BilibiliCrawler.search_by_keywords] Current search keyword: {keyword}")
@@ -264,7 +268,15 @@ class BilibiliCrawler(AbstractCrawler):
                 video_items = await asyncio.gather(*task_list)
                 for video_item in video_items:
                     if video_item and total_crawled < user_max_notes:
-                        video_id_list.append(video_item.get("View").get("aid"))
+                        video_id = video_item.get("View").get("aid")
+                        
+                        # 检查视频是否已经被处理过（跨关键词去重）
+                        if video_id in processed_video_ids:
+                            utils.logger.debug(f"[BilibiliCrawler.search_by_keywords] 视频 {video_id} 已被其他关键词处理过，跳过")
+                            continue
+                        
+                        processed_video_ids.add(video_id)
+                        video_id_list.append(video_id)
                         await bilibili_store.update_bilibili_video(video_item)
                         await self.get_bilibili_video(video_item, semaphore)
                         total_crawled += 1
@@ -307,6 +319,9 @@ class BilibiliCrawler(AbstractCrawler):
         # 获取时间过滤配置
         filter_multiplier = getattr(config, 'TIMESTAMP_FILTER_MULTIPLIER', 1.5)
         max_scan_count = int(user_max_notes * filter_multiplier)
+        
+        # 用于存储已处理的视频ID，实现不同关键词之间的去重
+        processed_video_ids = set()
         
         for keyword in config.KEYWORDS.split(","):
             source_keyword_var.set(keyword)
@@ -369,8 +384,16 @@ class BilibiliCrawler(AbstractCrawler):
                                 utils.logger.debug(f"[BilibiliCrawler.search_by_keywords_in_time_range] 视频 {video_item.get('View', {}).get('aid')} 时间戳不在目标范围内，已过滤")
                         
                         if should_include:
+                            video_id = video_item.get("View", {}).get("aid")
+                            
+                            # 检查视频是否已经被处理过（跨关键词去重）
+                            if video_id in processed_video_ids:
+                                utils.logger.debug(f"[BilibiliCrawler.search_by_keywords_in_time_range] 视频 {video_id} 已被其他关键词处理过，跳过")
+                                continue
+                            
+                            processed_video_ids.add(video_id)
                             video_list_to_process.append(video_item)
-                            video_id_list.append(video_item.get("View", {}).get("aid"))
+                            video_id_list.append(video_id)
                             
                             # 立即处理并存储这个视频
                             await bilibili_store.update_bilibili_video(video_item)

@@ -169,6 +169,9 @@ class DouYinCrawler(AbstractCrawler):
         # 计算遍历上限（目标数量的N倍）
         max_scan_count = int(user_max_notes * filter_multiplier)
         
+        # 用于存储已处理的视频ID，实现不同关键词之间的去重
+        processed_video_ids = set()
+        
         for keyword in config.KEYWORDS.split(","):
             source_keyword_var.set(keyword)
             utils.logger.info(f"[DouYinCrawler.search] Current keyword: {keyword}")
@@ -234,6 +237,13 @@ class DouYinCrawler(AbstractCrawler):
                     
                     if should_include:
                         aweme_id = aweme_info.get("aweme_id", "")
+                        
+                        # 检查视频是否已经被处理过（跨关键词去重）
+                        if aweme_id in processed_video_ids:
+                            utils.logger.debug(f"[DouYinCrawler.search] 视频 {aweme_id} 已被其他关键词处理过，跳过")
+                            continue
+                        
+                        processed_video_ids.add(aweme_id)
                         aweme_list.append(aweme_id)
                         page_aweme_list.append(aweme_id)
                         await douyin_store.update_douyin_aweme(aweme_item=aweme_info)

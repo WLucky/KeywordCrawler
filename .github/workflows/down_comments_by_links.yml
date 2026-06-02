@@ -87,20 +87,20 @@ jobs:
           DATA_SIZE=$(du -sb data/ | cut -f1)
           echo "data目录大小: $DATA_SIZE 字节"
           
-          # 1.5GB = 1.5 * 1024 * 1024 * 1024 = 1610612736 字节
-          MAX_SIZE=1610612736
+          # 500MB = 500 * 1024 * 1024 = 524288000 字节
+          MAX_SIZE=524288000
           
           if [ "$DATA_SIZE" -gt "$MAX_SIZE" ]; then
-            echo "data目录超过1.5GB，将进行分卷压缩"
-            # 使用分卷压缩，每卷1.5GB（1500MB）
-            zip -r -UN=UTF8 -s 1500m "${DATE}_${{ github.run_id }}" data/
+            echo "data目录超过500MB，将进行分卷压缩"
+            # 使用分卷压缩，每卷500MB
+            zip -r -UN=UTF8 -s 500m "${DATE}_${{ github.run_id }}" data/
             echo "已创建分卷压缩文件"
             
             # 生成文件列表，每行一个文件
             ls "${DATE}_${{ github.run_id }}".z* > files.txt
             echo "FILE_LIST=files.txt" >> $GITHUB_ENV
           else
-            echo "data目录未超过1.5GB，进行普通压缩"
+            echo "data目录未超过500MB，进行普通压缩"
             # 使用-UN=UTF8选项确保zip包支持中文
             zip -r -UN=UTF8 "${DATE}_${{ github.run_id }}.zip" data/
             # 单个文件
