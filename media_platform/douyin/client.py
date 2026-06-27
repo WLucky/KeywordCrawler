@@ -27,6 +27,9 @@ from typing import TYPE_CHECKING, Any, Callable, Dict, Union, Optional
 import httpx
 from playwright.async_api import BrowserContext
 
+# 最大视频下载大小限制（100MB），超过此大小则跳过下载
+MAX_VIDEO_SIZE = 100 * 1024 * 1024
+
 from base.base_crawler import AbstractApiClient
 from proxy.proxy_mixin import ProxyRefreshMixin
 from tools import utils
@@ -389,6 +392,11 @@ class DouYinClient(AbstractApiClient, ProxyRefreshMixin):
             
             if content_length == 0:
                 return await self._simple_download(client, url, timeout)
+            
+            # 如果文件超过最大限制，跳过下载
+            if content_length > MAX_VIDEO_SIZE:
+                utils.logger.warning(f"[DouYinClient._download_large_file] File size {content_length / (1024*1024):.2f}MB exceeds max size {MAX_VIDEO_SIZE / (1024*1024):.0f}MB, skipping download")
+                return None
             
             # 如果文件较小，直接下载
             if content_length < chunk_size:
