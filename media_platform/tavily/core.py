@@ -119,8 +119,9 @@ class TavilyCrawler(AbstractCrawler):
                 "include_images": True  # 必须显式启用图片搜索
             }
             
-            if self.time_range:
-                search_params["time_range"] = self.time_range
+            # 时间范围限制（已禁用，取消API层面的时间过滤）
+            # if self.time_range:
+            #     search_params["time_range"] = self.time_range
             
             if self.search_country:
                 search_params["search_depth"] = self.search_depth
@@ -177,14 +178,14 @@ class TavilyCrawler(AbstractCrawler):
                 print(f"[Tavily] 已达到目标数量 {self.max_results}，停止处理")
                 break
             
-            # 时间戳过滤
+            # 时间戳过滤（已禁用）
             published_date = result.get("published_date", "")
-            should_include = True
-            if ENABLE_TIMESTAMP_FILTER and TARGET_TIME_RANGE_DAYS > 0:
-                should_include = is_result_in_time_range(published_date, TARGET_TIME_RANGE_DAYS)
-                if not should_include:
-                    print(f"[Tavily] 结果 '{result.get('title', '')[:30]}...' 发布时间 {published_date} 超出目标范围，已过滤")
-                    continue
+            # should_include = True
+            # if ENABLE_TIMESTAMP_FILTER and TARGET_TIME_RANGE_DAYS > 0:
+            #     should_include = is_result_in_time_range(published_date, TARGET_TIME_RANGE_DAYS)
+            #     if not should_include:
+            #         print(f"[Tavily] 结果 '{result.get('title', '')[:30]}...' 发布时间 {published_date} 超出目标范围，已过滤")
+            #         continue
             
             filtered_count += 1
             
