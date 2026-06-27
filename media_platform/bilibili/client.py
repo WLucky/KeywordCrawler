@@ -238,7 +238,7 @@ class BilibiliClient(AbstractApiClient, ProxyRefreshMixin):
             utils.logger.error(f"[BilibiliClient._simple_download] {exc.__class__.__name__} for {exc.request.url} - {exc}")
             return None
 
-    async def _download_large_file(self, url: str, chunk_size: int = 3 * 1024 * 1024) -> Union[bytes, None]:
+    async def _download_large_file(self, url: str, chunk_size: int = 5 * 1024 * 1024) -> Union[bytes, None]:
         """
         Download large files using chunked requests with Range header
         :param url: The URL to download

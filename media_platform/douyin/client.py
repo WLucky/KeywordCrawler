@@ -351,7 +351,7 @@ class DouYinClient(AbstractApiClient, ProxyRefreshMixin):
     async def get_aweme_media(self, url: str) -> Union[bytes, None]:
         max_retries = 3
         base_delay = 2
-        chunk_size = 3 * 1024 * 1024  # 3MB 每块（代理限制约4-5MB）
+        chunk_size = 5 * 1024 * 1024  # 3MB 每块（代理限制约4-5MB）
         video_timeout = 60  # 每个块下载超时
         
         for attempt in range(max_retries):
@@ -416,7 +416,7 @@ class DouYinClient(AbstractApiClient, ProxyRefreshMixin):
                     try:
                         # 每个块下载前添加随机延迟，避免触发限流
                         if start_byte > 0:
-                            await asyncio.sleep(random.uniform(0.5, 1.5))
+                            await asyncio.sleep(random.uniform(0.5, 1))
                         
                         response = await client.request(
                             "GET", url, 
