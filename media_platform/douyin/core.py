@@ -248,6 +248,7 @@ class DouYinCrawler(AbstractCrawler):
                         page_aweme_list.append(aweme_id)
                         await douyin_store.update_douyin_aweme(aweme_item=aweme_info)
                         await self.get_aweme_media(aweme_item=aweme_info)
+                        utils.logger.info(f"[DouYinCrawler.search] 已抓取 {len(aweme_list)}/{user_max_notes} 个视频")
                         
                         # 如果已达到用户设置的抓取数量，停止处理更多视频
                         if len(aweme_list) >= user_max_notes:
