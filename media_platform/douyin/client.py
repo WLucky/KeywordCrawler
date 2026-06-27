@@ -25,7 +25,7 @@ import urllib.parse
 from typing import TYPE_CHECKING, Any, Callable, Dict, Union, Optional
 
 import httpx
-from playwright.async_api import BrowserContext
+from playwright.async_api import BrowserContext, Page
 
 # 最大视频下载大小限制（100MB），超过此大小则跳过下载
 MAX_VIDEO_SIZE = 100 * 1024 * 1024
