@@ -29,8 +29,8 @@ from urllib.parse import urlencode
 
 import httpx
 
-# 最大视频下载大小限制（100MB），超过此大小则跳过下载
-MAX_VIDEO_SIZE = 100 * 1024 * 1024
+# 最大视频下载大小限制（300MB），超过此大小则跳过下载
+MAX_VIDEO_SIZE = 300 * 1024 * 1024
 
 from base.base_crawler import AbstractApiClient
 from proxy.proxy_mixin import ProxyRefreshMixin
