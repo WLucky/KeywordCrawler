@@ -74,17 +74,19 @@ def update_config(platform, keywords, time_type=0, max_notes=15, max_comments=10
         # 将任意天数适配到抖音支持的**更大**范围
         # 抖音支持: 0(不限), 1(一天内), 7(一周内), 180(半年内)
         # 如果超过最大范围(180天)，则改为不限时间，然后通过时间戳过滤
-        if time_type == 0:
-            dy_time_type = 0
-        elif time_type <= 1:
-            dy_time_type = 1  # 1天内
-        elif time_type <= 7:
-            dy_time_type = 7  # 一周内
-        elif time_type <= 180:
-            dy_time_type = 180  # 半年内
-        else:
-            # 超过最大支持范围，改为不限时间，通过时间戳过滤
-            dy_time_type = 0
+        # if time_type == 0:
+        #     dy_time_type = 0
+        # elif time_type <= 1:
+        #     dy_time_type = 1  # 1天内
+        # elif time_type <= 7:
+        #     dy_time_type = 7  # 一周内
+        # elif time_type <= 180:
+        #     dy_time_type = 180  # 半年内
+        # else:
+        #     # 超过最大支持范围，改为不限时间，通过时间戳过滤
+        #     dy_time_type = 0
+        
+        dy_time_type = 0
 
         # 更新PUBLISH_TIME_TYPE
         dy_content = re.sub(r'PUBLISH_TIME_TYPE = \d+', f'PUBLISH_TIME_TYPE = {dy_time_type}', dy_content)
@@ -287,6 +289,98 @@ def main():
             print(f'将继续执行下一个平台...')
             print('')
 
+def count_comments_for_platform(platform, data_dir):
+    """
+    统计指定平台的评论总数
+
+    Args:
+        platform: 平台名称（如 dy, bili, xhs）
+        data_dir: 数据目录路径
+
+    Returns:
+        评论总数
+    """
+    comment_count = 0
+    platform_full_names = {
+        'dy': 'douyin',
+        'bili': 'bilibili',
+        'xhs': 'xiaohongshu',
+        'ks': 'kuaishou',
+        'wb': 'weibo',
+        'zh': 'zhihu',
+        'tb': 'tieba',
+        'tavily': 'tavily'
+    }
+
+    # 搜索路径列表
+    search_paths = [
+        data_dir / 'csv',
+        data_dir / 'xlsx',
+        data_dir / platform,
+    ]
+
+    for search_path in search_paths:
+        if not search_path.exists():
+            continue
+
+        # 查找评论文件
+        for ext in ['csv', 'xlsx']:
+            try:
+                if ext == 'csv':
+                    # CSV文件命名包含comment
+                    patterns = [
+                        f'*{platform}*comment*.{ext}',
+                        f'*{platform_full_names.get(platform, platform)}*comment*.{ext}',
+                    ]
+                else:
+                    # XLSX文件命名格式: {platform}_{crawler_type}_{timestamp}.xlsx
+                    patterns = [
+                        f'{platform}_*.{ext}',
+                        f'{platform_full_names.get(platform, platform)}_*.{ext}',
+                    ]
+                for pattern in patterns:
+                    for file in search_path.glob(pattern):
+                        comment_count += count_comments_in_file(file)
+            except Exception as e:
+                print(f"搜索评论文件时出错: {e}")
+
+    return comment_count
+
+
+def count_comments_in_file(file_path):
+    """
+    统计单个文件中的评论数量
+
+    Args:
+        file_path: 文件路径
+
+    Returns:
+        评论数量
+    """
+    try:
+        if file_path.suffix == '.csv':
+            import csv
+            with open(file_path, 'r', encoding='utf-8-sig', errors='replace') as f:
+                reader = csv.reader(f)
+                # 跳过表头，统计数据行数
+                rows = list(reader)
+                return max(0, len(rows) - 1)
+
+        elif file_path.suffix == '.xlsx' and EXCEL_AVAILABLE:
+            workbook = openpyxl.load_workbook(file_path, data_only=True, read_only=True)
+            if 'Comments' in workbook.sheetnames:
+                sheet = workbook['Comments']
+                count = sheet.max_row - 1
+                workbook.close()
+                return max(0, count)
+            workbook.close()
+
+    except Exception as e:
+        print(f"读取评论文件 {file_path} 时出错: {str(e)}")
+
+    return 0
+
+
 def generate_video_play_markdown(platforms, keywords):
     """
     生成视频播放链接的markdown文件
@@ -309,6 +403,12 @@ def generate_video_play_markdown(platforms, keywords):
     for platform in platforms:
         markdown_lines.append(f"## {get_platform_name(platform)}")
         markdown_lines.append(f"")
+
+        # 统计评论总数
+        comment_count = count_comments_for_platform(platform, data_dir)
+        if comment_count > 0:
+            markdown_lines.append(f"**评论总数**: {comment_count}")
+            markdown_lines.append(f"")
 
         # 查找内容文件 - 支持多种存储路径
         content_files = []
