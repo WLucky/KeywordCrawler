@@ -176,6 +176,7 @@ class DouYinCrawler(AbstractCrawler):
             source_keyword_var.set(keyword)
             utils.logger.info(f"[DouYinCrawler.search] Current keyword: {keyword}")
             aweme_list: List[str] = []  # 最终符合时间范围的视频列表
+            awemes_to_download = []  # 收集视频，评论抓取完成后再下载
             scanned_count = 0  # 已扫描的视频数量（用于判断是否达到遍历上限）
             page = 0
             dy_search_id = ""
@@ -246,8 +247,8 @@ class DouYinCrawler(AbstractCrawler):
                         processed_video_ids.add(aweme_id)
                         aweme_list.append(aweme_id)
                         page_aweme_list.append(aweme_id)
+                        awemes_to_download.append(aweme_info)
                         await douyin_store.update_douyin_aweme(aweme_item=aweme_info)
-                        await self.get_aweme_media(aweme_item=aweme_info)
                         utils.logger.info(f"[DouYinCrawler.search] 已抓取 {len(aweme_list)}/{user_max_notes} 个视频")
                         
                         # 如果已达到用户设置的抓取数量，停止处理更多视频
@@ -267,6 +268,12 @@ class DouYinCrawler(AbstractCrawler):
                 utils.logger.info(f"[DouYinCrawler.search] Sleeping for {config.CRAWLER_MAX_SLEEP_SEC} seconds after page {page-1}")
             
             utils.logger.info(f"[DouYinCrawler.search] keyword:{keyword}, 最终获取 {len(aweme_list)} 个视频（共扫描 {scanned_count} 个）")
+
+            # 评论抓取完成后，批量下载视频
+            if awemes_to_download:
+                utils.logger.info(f"[DouYinCrawler.search] 评论抓取完成，开始下载 {len(awemes_to_download)} 个视频")
+                for aweme_info in awemes_to_download:
+                    await self.get_aweme_media(aweme_item=aweme_info)
 
     async def get_specified_awemes(self):
         """Get the information and comments of the specified post from URLs or IDs"""

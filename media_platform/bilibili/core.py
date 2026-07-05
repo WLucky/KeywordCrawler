@@ -235,6 +235,7 @@ class BilibiliCrawler(AbstractCrawler):
             utils.logger.info(f"[BilibiliCrawler.search_by_keywords] Current search keyword: {keyword}")
             page = 1
             total_crawled = 0
+            videos_to_download = []  # 收集视频，评论抓取完成后再下载
             while total_crawled < user_max_notes:
                 if page < start_page:
                     utils.logger.info(f"[BilibiliCrawler.search_by_keywords] Skip page: {page}")
@@ -277,8 +278,8 @@ class BilibiliCrawler(AbstractCrawler):
                         
                         processed_video_ids.add(video_id)
                         video_id_list.append(video_id)
+                        videos_to_download.append(video_item)
                         await bilibili_store.update_bilibili_video(video_item)
-                        await self.get_bilibili_video(video_item, semaphore)
                         total_crawled += 1
                         utils.logger.info(f"[BilibiliCrawler.search_by_keywords] 已抓取 {total_crawled}/{user_max_notes} 个视频")
 
@@ -296,6 +297,13 @@ class BilibiliCrawler(AbstractCrawler):
                 # Sleep after page navigation
                 await asyncio.sleep(config.CRAWLER_MAX_SLEEP_SEC)
                 utils.logger.info(f"[BilibiliCrawler.search_by_keywords] Sleeping for {config.CRAWLER_MAX_SLEEP_SEC} seconds after page {page-1}")
+
+            # 评论抓取完成后，批量下载视频
+            if videos_to_download:
+                utils.logger.info(f"[BilibiliCrawler.search_by_keywords] 评论抓取完成，开始下载 {len(videos_to_download)} 个视频")
+                semaphore = asyncio.Semaphore(config.MAX_CONCURRENCY_NUM)
+                for video_item in videos_to_download:
+                    await self.get_bilibili_video(video_item, semaphore)
 
     async def search_by_keywords_in_time_range(self, daily_limit: bool):
         """
