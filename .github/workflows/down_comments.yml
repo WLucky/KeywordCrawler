@@ -112,8 +112,10 @@ jobs:
         ENABLE_TAVILY_IMG="${{ github.event.inputs.enable_tavily_img }}"
         ENABLE_VIDEO_DOWNLOAD="${{ github.event.inputs.enable_video_download }}"
         MAX_IMAGES_PER_RESULT="${{ github.event.inputs.max_images_per_result }}"
-        python run_crawler.py "$PLATFORMS" "$KEYWORDS" "$TIME_TYPE" "$MAX_NOTES" "$MAX_COMMENTS" "$ENABLE_SUB_COMMENTS" "$ENABLE_TAVILY_IMG" "$MAX_IMAGES_PER_RESULT" "$ENABLE_VIDEO_DOWNLOAD"
+        # 设置5.5小时超时（19800秒），留30分钟给打包上传，避免触发job的6小时硬限制
+        timeout 19800 python run_crawler.py "$PLATFORMS" "$KEYWORDS" "$TIME_TYPE" "$MAX_NOTES" "$MAX_COMMENTS" "$ENABLE_SUB_COMMENTS" "$ENABLE_TAVILY_IMG" "$MAX_IMAGES_PER_RESULT" "$ENABLE_VIDEO_DOWNLOAD" || echo "⚠️ 爬虫超时或失败，将尝试打包已采集的数据"
     - name: Package data files
+      if: always()  # 爬虫失败也尝试打包已采集的数据
       run: |
         # 设置LC_ALL为UTF-8以支持中文字符
         export LC_ALL=C.UTF-8
@@ -165,6 +167,7 @@ jobs:
 
     - name: Read markdown content for release
       id: markdown
+      if: always()  # 爬虫失败也尝试读取
       run: |
         # 设置UTF-8编码
         export LC_ALL=C.UTF-8
@@ -186,6 +189,7 @@ jobs:
         fi
 
     - name: Create GitHub Release
+      if: always()  # 爬虫失败也创建release
       uses: softprops/action-gh-release@master
       with:
         tag_name: Comments-${{ github.run_id }}
@@ -209,10 +213,27 @@ jobs:
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     - name: Upload comments files as release assets
-      uses: softprops/action-gh-release@v2.1.0
-      with:
-        tag_name: Comments-${{ github.run_id }}  # 使用唯一的run_id
-        files: ${{ github.workspace }}/*_${{ github.run_id }}.z*
-        token: ${{ secrets.GITHUB_TOKEN }}
+      if: always()  # 爬虫失败也尝试上传
+      run: |
+        files=(${{ github.workspace }}/*_${{ github.run_id }}.z*)
+        for file in "${files[@]}"; do
+          filename=$(basename "$file")
+          echo "上传: $filename"
+          
+          for attempt in 1 2 3; do
+            if gh release upload Comments-${{ github.run_id }} "$file" --clobber; then
+              echo "✓ $filename 上传成功"
+              break
+            else
+              echo "✗ $filename 上传失败 (第 $attempt 次)，30秒后重试..."
+              if [ $attempt -lt 3 ]; then
+                sleep 30
+              else
+                echo "✗ $filename 重试 3 次仍失败，终止"
+                exit 1
+              fi
+            fi
+          done
+        done
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

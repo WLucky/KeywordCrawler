@@ -30,6 +30,9 @@ from var import source_keyword_var
 from ._store_impl import *
 from .douyin_store_media import *
 
+# 评论抓取计数器（所有视频累计）
+_comment_total_count = 0
+
 
 def _timestamp_to_datetime(timestamp: int) -> str:
     """
@@ -202,10 +205,14 @@ async def update_douyin_aweme(aweme_item: Dict):
 
 
 async def batch_update_dy_aweme_comments(aweme_id: str, comments: List[Dict]):
+    global _comment_total_count
     if not comments:
         return
     for comment_item in comments:
         await update_dy_aweme_comment(aweme_id, comment_item)
+        _comment_total_count += 1
+        if _comment_total_count % 50 == 0:
+            utils.logger.info(f"[store.douyin] 已抓取评论总数: {_comment_total_count}")
 
 
 async def update_dy_aweme_comment(aweme_id: str, comment_item: Dict):
@@ -232,8 +239,6 @@ async def update_dy_aweme_comment(aweme_id: str, comment_item: Dict):
         "last_modify_ts": utils.get_current_timestamp(),
         "parent_comment_id": parent_comment_id,
     }
-    utils.logger.info(f"[store.douyin.update_dy_aweme_comment] douyin aweme comment: {comment_id}, content: {save_comment_item.get('content')}")
-
     await DouyinStoreFactory.create_store().store_comment(comment_item=save_comment_item)
 
 
