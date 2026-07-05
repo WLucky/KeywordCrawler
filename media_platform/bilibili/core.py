@@ -174,15 +174,7 @@ class BilibiliCrawler(AbstractCrawler):
         """
         search bilibili video
         """
-        # Search for video and retrieve their comment information.
-        if config.BILI_SEARCH_MODE == "normal":
-            await self.search_by_keywords()
-        elif config.BILI_SEARCH_MODE == "all_in_time_range":
-            await self.search_by_keywords_in_time_range(daily_limit=False)
-        elif config.BILI_SEARCH_MODE == "daily_limit_in_time_range":
-            await self.search_by_keywords_in_time_range(daily_limit=True)
-        else:
-            utils.logger.warning(f"Unknown BILI_SEARCH_MODE: {config.BILI_SEARCH_MODE}")
+        await self.search_by_keywords_in_time_range()
 
     @staticmethod
     async def get_pubtime_datetime(
@@ -305,10 +297,9 @@ class BilibiliCrawler(AbstractCrawler):
                 for video_item in videos_to_download:
                     await self.get_bilibili_video(video_item, semaphore)
 
-    async def search_by_keywords_in_time_range(self, daily_limit: bool):
+    async def search_by_keywords_in_time_range(self):
         """
         Search bilibili video with keywords in a given time range using timestamp filtering.
-        :param daily_limit: if True, strictly limit the number of notes per day and total.
         """
         utils.logger.info(f"[BilibiliCrawler.search_by_keywords_in_time_range] Begin search with timestamp filtering")
         
@@ -330,6 +321,8 @@ class BilibiliCrawler(AbstractCrawler):
         
         # 用于存储已处理的视频ID，实现不同关键词之间的去重
         processed_video_ids = set()
+        
+        videos_to_download = []
         
         for keyword in config.KEYWORDS.split(","):
             source_keyword_var.set(keyword)
@@ -405,7 +398,8 @@ class BilibiliCrawler(AbstractCrawler):
                             
                             # 立即处理并存储这个视频
                             await bilibili_store.update_bilibili_video(video_item)
-                            await self.get_bilibili_video(video_item, semaphore)
+                            
+                            videos_to_download.append(video_item)
                             
                             # 检查是否已达到目标数量
                             if len(video_list_to_process) >= user_max_notes:
@@ -429,6 +423,13 @@ class BilibiliCrawler(AbstractCrawler):
                 except Exception as e:
                     utils.logger.error(f"[BilibiliCrawler.search_by_keywords_in_time_range] Error searching: {e}")
                     break
+
+            # 评论抓取完成后，批量下载视频
+            if videos_to_download:
+                utils.logger.info(f"[BilibiliCrawler.search_by_keywords_in_time_range] 评论抓取完成，开始下载 {len(videos_to_download)} 个视频")
+                semaphore = asyncio.Semaphore(config.MAX_CONCURRENCY_NUM)
+                for video_item in videos_to_download:
+                    await self.get_bilibili_video(video_item, semaphore)
 
     async def batch_get_video_comments(self, video_id_list: List[str]):
         """
