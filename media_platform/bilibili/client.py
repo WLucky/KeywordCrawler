@@ -443,8 +443,9 @@ class BilibiliClient(AbstractApiClient, ProxyRefreshMixin):
                         break
                     comment_id = comment['rpid']
                     sub_max = max(1, remaining // max(1, len(comments_with_sub)))
-                    await self.get_video_all_level_two_comments(video_id, comment_id, CommentOrderType.DEFAULT, 10, crawl_interval, callback, max_count=sub_max)
-                    remaining -= sub_max
+                    sub_count = await self.get_video_all_level_two_comments(video_id, comment_id, CommentOrderType.DEFAULT, 10, crawl_interval, callback, max_count=sub_max)
+                    remaining -= sub_count
+                    total_fetched += sub_count
             if callback and comment_list:
                 await callback(video_id, comment_list)
             await asyncio.sleep(crawl_interval)
@@ -465,7 +466,7 @@ class BilibiliClient(AbstractApiClient, ProxyRefreshMixin):
         crawl_interval: float = 1.0,
         callback: Optional[Callable] = None,
         max_count: int = 10,
-    ) -> Dict:
+    ) -> int:
         """
         get video all level two comments for a level one comment
         :param video_id: Video ID
@@ -500,6 +501,8 @@ class BilibiliClient(AbstractApiClient, ProxyRefreshMixin):
                 break
 
             pn += 1
+
+        return total_fetched
 
     async def get_video_level_two_comments(
         self,
