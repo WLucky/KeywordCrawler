@@ -275,8 +275,6 @@ class ExcelStoreBase(AbstractStore):
         # Write data row
         self._write_row(self.comments_sheet, comment_item, headers)
 
-        utils.logger.info(f"[ExcelStoreBase] Stored comment to Excel: {comment_item.get('comment_id', 'N/A')}")
-
     async def store_creator(self, creator: Dict):
         """
         Store creator data to Excel
