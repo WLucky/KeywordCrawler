@@ -18,13 +18,13 @@
 # 使用本代码即表示您同意遵守上述原则和LICENSE中的所有条款。
 
 # Basic configuration
-PLATFORM = "bili"  # Platform, xhs | dy | ks | bili | wb | tieba | zhihu | tavily
+PLATFORM = "wb"  # Platform, xhs | dy | ks | bili | wb | tieba | zhihu | tavily
 
 # 是否使用海外版小红书 (rednote.com)
 # 开启后 API 走 webapi.rednote.com，cookie 域使用 .rednote.com
 XHS_INTERNATIONAL = False
 
-KEYWORDS = "小米yu7 gt"  # Keyword search configuration, separated by English commas
+KEYWORDS = "腾势z"  # Keyword search configuration, separated by English commas
 LOGIN_TYPE = "cookie"  # qrcode or phone or cookie
 CRAWLER_TYPE = (
     "search"  # Crawling type, search (keyword search) | detail (post details) | creator (creator homepage data)
@@ -79,7 +79,7 @@ ENABLE_TIMESTAMP_FILTER = True
 TIMESTAMP_FILTER_MULTIPLIER = 5
 
 # Original target time range (days), passed from run_crawler.py
-TARGET_TIME_RANGE_DAYS = 0
+TARGET_TIME_RANGE_DAYS = 7
 
 # Number of proxy IP pools
 IP_PROXY_POOL_COUNT = 2
@@ -136,23 +136,33 @@ USER_DATA_DIR = "%s_user_data_dir"  # %s will be replaced by platform name
 START_PAGE = 1
 
 # Control the number of crawled videos/posts
-CRAWLER_MAX_NOTES_COUNT = 10
+CRAWLER_MAX_NOTES_COUNT = 3
 
 # Controlling the number of concurrent crawlers
 MAX_CONCURRENCY_NUM = 1
 
 # Whether to enable crawling media mode (including image or video resources), crawling media is not enabled by default
-ENABLE_GET_MEIDAS = False
+ENABLE_GET_MEIDAS = True
+
+# Whether to enable image downloading per platform (images are downloaded by default)
+ENABLE_DY_VIDEO = True
+ENABLE_BILI_VIDEO = True
+ENABLE_XHS_VIDEO = True
+ENABLE_WB_VIDEO = False  # Weibo has no videos
+
+# Unified image download switch for Xiaohongshu and Weibo (works together with
+# XHS_MAX_IMAGES_COUNT / WEIBO_MAX_IMAGES_COUNT to control per-note image limits)
+ENABLE_XHS_WB_IMAGE = True
 
 # Whether to enable comment crawling mode. Comment crawling is enabled by default.
 ENABLE_GET_COMMENTS = True
 
 # Control the number of crawled first-level comments (single video/post)
-CRAWLER_MAX_COMMENTS_COUNT_SINGLENOTES = 3
+CRAWLER_MAX_COMMENTS_COUNT_SINGLENOTES = 10
 
 # Whether to enable the mode of crawling second-level comments. By default, crawling of second-level comments is not enabled.
 # If the old version of the project uses db, you need to refer to schema/tables.sql line 287 to add table fields.
-ENABLE_GET_SUB_COMMENTS = False
+ENABLE_GET_SUB_COMMENTS = True
 
 # word cloud related
 # Whether to enable generating comment word c  louds

@@ -121,6 +121,11 @@ async def batch_update_bilibili_video_comments(video_id: str, comments: List[Dic
             utils.logger.info(f"[store.bilibili] 已抓取评论总数: {_comment_total_count}")
 
 
+def get_comment_total_count() -> int:
+    """获取已抓取的评论总数"""
+    return _comment_total_count
+
+
 async def update_bilibili_video_comment(video_id: str, comment_item: Dict):
     comment_id = str(comment_item.get("rpid"))
     parent_comment_id = str(comment_item.get("parent", 0))

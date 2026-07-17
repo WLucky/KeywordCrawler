@@ -21,6 +21,7 @@ import asyncio
 import os
 import random
 from asyncio import Task
+from datetime import datetime, timedelta
 from typing import Dict, List, Optional
 
 from playwright.async_api import (
@@ -46,6 +47,35 @@ from .exception import DataFetchError, NoteNotFoundError
 from .field import SearchSortType
 from .help import parse_note_info_from_note_url, parse_creator_info_from_url, get_search_id
 from .login import XiaoHongShuLogin
+
+
+def is_video_in_time_range(note_info: Dict, target_days: int) -> bool:
+    """
+    判断笔记是否在目标时间范围内
+
+    Args:
+        note_info: 笔记信息字典
+        target_days: 目标时间范围（天数）
+
+    Returns:
+        True 如果笔记在时间范围内，False 否则
+    """
+    if target_days <= 0:
+        return True
+
+    create_time = note_info.get("time")
+    if not create_time:
+        utils.logger.warning(f"[is_video_in_time_range] 无法获取笔记发布时间，默认保留")
+        return True
+
+    try:
+        note_time = datetime.fromtimestamp(int(create_time))
+        time_range_start = datetime.now() - timedelta(days=target_days)
+        is_in_range = note_time >= time_range_start
+        return is_in_range
+    except Exception as e:
+        utils.logger.error(f"[is_video_in_time_range] 时间解析失败: {e}")
+        return True
 
 
 class XiaoHongShuCrawler(AbstractCrawler):
@@ -120,6 +150,9 @@ class XiaoHongShuCrawler(AbstractCrawler):
             else:
                 pass
 
+            # 输出最终总评论量
+            total_comments = xhs_store.get_comment_total_count()
+            utils.logger.info(f"[XiaoHongShuCrawler.start] 本次共抓取评论总数: {total_comments} 条")
             utils.logger.info("[XiaoHongShuCrawler.start] Xhs Crawler finished ...")
 
     async def search(self) -> None:
@@ -127,9 +160,12 @@ class XiaoHongShuCrawler(AbstractCrawler):
         utils.logger.info("[XiaoHongShuCrawler.search] Begin search Xiaohongshu keywords")
         xhs_limit_count = 20  # Xiaohongshu limit page fixed value
         user_max_notes = config.CRAWLER_MAX_NOTES_COUNT
-        if user_max_notes < xhs_limit_count:
-            user_max_notes = xhs_limit_count
         start_page = config.START_PAGE
+        
+        enable_timestamp_filter = getattr(config, 'ENABLE_TIMESTAMP_FILTER', True)
+        target_time_range_days = getattr(config, 'TARGET_TIME_RANGE_DAYS', 0)
+        filter_multiplier = getattr(config, 'TIMESTAMP_FILTER_MULTIPLIER', 1.5)
+        max_scan_count = int(user_max_notes * filter_multiplier)
         
         processed_note_ids = set()
         
@@ -139,7 +175,16 @@ class XiaoHongShuCrawler(AbstractCrawler):
             page = 1
             search_id = get_search_id()
             total_crawled = 0
+            scanned_count = 0
+            
+            if enable_timestamp_filter and target_time_range_days > 0:
+                utils.logger.info(f"[XiaoHongShuCrawler.search] 启用时间戳过滤，目标时间范围: {target_time_range_days}天，遍历上限: {max_scan_count}个笔记")
+            
             while total_crawled < user_max_notes:
+                if scanned_count >= max_scan_count:
+                    utils.logger.info(f"[XiaoHongShuCrawler.search] 已扫描 {scanned_count} 个笔记，达到遍历上限 {max_scan_count}，停止搜索")
+                    break
+                
                 if page < start_page:
                     utils.logger.info(f"[XiaoHongShuCrawler.search] Skip page {page}")
                     page += 1
@@ -159,30 +204,52 @@ class XiaoHongShuCrawler(AbstractCrawler):
                         utils.logger.info("[XiaoHongShuCrawler.search] No more content!")
                         break
                     semaphore = asyncio.Semaphore(config.MAX_CONCURRENCY_NUM)
+                    # Only fetch the number of notes we still need, avoid over-fetching
+                    remaining = user_max_notes - total_crawled
+                    post_items = [post_item for post_item in notes_res.get("items", {}) if post_item.get("model_type") not in ("rec_query", "hot_query")]
+                    post_items_to_fetch = post_items[:remaining]
+                    utils.logger.info(f"[XiaoHongShuCrawler.search] 页面返回 {len(post_items)} 个笔记，只需获取 {len(post_items_to_fetch)} 个（剩余需求: {remaining}）")
                     task_list = [
                         self.get_note_detail_async_task(
                             note_id=post_item.get("id"),
                             xsec_source=post_item.get("xsec_source"),
                             xsec_token=post_item.get("xsec_token"),
                             semaphore=semaphore,
-                        ) for post_item in notes_res.get("items", {}) if post_item.get("model_type") not in ("rec_query", "hot_query")
+                        ) for post_item in post_items_to_fetch
                     ]
                     note_details = await asyncio.gather(*task_list)
                     for note_detail in note_details:
+                        if scanned_count >= max_scan_count:
+                            utils.logger.info(f"[XiaoHongShuCrawler.search] 已扫描 {scanned_count} 个笔记，达到遍历上限 {max_scan_count}，停止搜索")
+                            break
+                            
                         if note_detail and total_crawled < user_max_notes:
-                            note_id = note_detail.get("note_id")
+                            scanned_count += 1
                             
-                            if note_id in processed_note_ids:
-                                utils.logger.debug(f"[XiaoHongShuCrawler.search] 笔记 {note_id} 已被其他关键词处理过，跳过")
-                                continue
+                            should_include = True
+                            if enable_timestamp_filter and target_time_range_days > 0:
+                                should_include = is_video_in_time_range(note_detail, target_time_range_days)
+                                if not should_include:
+                                    utils.logger.debug(f"[XiaoHongShuCrawler.search] 笔记 {note_detail.get('note_id')} 时间戳不在目标范围内，已过滤")
                             
-                            processed_note_ids.add(note_id)
-                            await xhs_store.update_xhs_note(note_detail)
-                            await self.get_notice_media(note_detail)
-                            note_ids.append(note_id)
-                            xsec_tokens.append(note_detail.get("xsec_token"))
-                            total_crawled += 1
-                            utils.logger.info(f"[XiaoHongShuCrawler.search] 已抓取 {total_crawled}/{user_max_notes} 个笔记")
+                            if should_include:
+                                note_id = note_detail.get("note_id")
+                                
+                                if note_id in processed_note_ids:
+                                    utils.logger.debug(f"[XiaoHongShuCrawler.search] 笔记 {note_id} 已被其他关键词处理过，跳过")
+                                    continue
+                                
+                                processed_note_ids.add(note_id)
+                                await xhs_store.update_xhs_note(note_detail)
+                                await self.get_notice_media(note_detail)
+                                note_ids.append(note_id)
+                                xsec_tokens.append(note_detail.get("xsec_token"))
+                                total_crawled += 1
+                                utils.logger.info(f"[XiaoHongShuCrawler.search] 已抓取 {total_crawled}/{user_max_notes} 个笔记")
+                                
+                                if total_crawled >= user_max_notes:
+                                    utils.logger.info(f"[XiaoHongShuCrawler.search] 已达到用户设置的抓取数量 {user_max_notes}，停止处理当前页面")
+                                    break
                     page += 1
                     await self.batch_get_note_comments(note_ids, xsec_tokens)
 
@@ -197,7 +264,7 @@ class XiaoHongShuCrawler(AbstractCrawler):
                     utils.logger.error("[XiaoHongShuCrawler.search] Get note detail error")
                     break
             
-            utils.logger.info(f"[XiaoHongShuCrawler.search] keyword:{keyword}, 最终获取 {total_crawled} 个笔记")
+            utils.logger.info(f"[XiaoHongShuCrawler.search] keyword:{keyword}, 最终获取 {total_crawled} 个笔记（共扫描 {scanned_count} 个）")
 
     async def get_creators_and_notes(self) -> None:
         """Get creator's notes and retrieve their comment information."""
@@ -359,7 +426,7 @@ class XiaoHongShuCrawler(AbstractCrawler):
             utils.logger.info(f"[XiaoHongShuCrawler.get_comments] Begin get note id comments {note_id}")
             # Use fixed crawling interval
             crawl_interval = config.CRAWLER_MAX_SLEEP_SEC
-            await self.xhs_client.get_note_all_comments(
+            comment_count = await self.xhs_client.get_note_all_comments(
                 note_id=note_id,
                 xsec_token=xsec_token,
                 crawl_interval=crawl_interval,
@@ -371,6 +438,7 @@ class XiaoHongShuCrawler(AbstractCrawler):
             await asyncio.sleep(crawl_interval)
             utils.logger.info(f"[XiaoHongShuCrawler.get_comments] Sleeping for {crawl_interval} seconds after fetching comments for note {note_id}")
             utils.logger.info(f"[XiaoHongShuCrawler.get_comments] note_id: {note_id} comments have all been obtained and filtered ...")
+            utils.logger.info(f"[XiaoHongShuCrawler.get_comments] note_id: {note_id} 本次共获取 {comment_count} 条评论")
 
     async def create_xhs_client(self, httpx_proxy: Optional[str]) -> XiaoHongShuClient:
         """Create Xiaohongshu client"""
@@ -486,6 +554,9 @@ class XiaoHongShuCrawler(AbstractCrawler):
         """
         if not config.ENABLE_GET_MEIDAS:
             return
+        if not getattr(config, 'ENABLE_XHS_WB_IMAGE', True):
+            utils.logger.info(f"[XiaoHongShuCrawler.get_note_images] 小红书图片下载已关闭（ENABLE_XHS_WB_IMAGE=False）")
+            return
         note_id = note_item.get("note_id")
         image_list: List[Dict] = note_item.get("image_list", [])
 
@@ -495,8 +566,12 @@ class XiaoHongShuCrawler(AbstractCrawler):
 
         if not image_list:
             return
+        max_images = getattr(config, 'XHS_MAX_IMAGES_COUNT', 2)
         picNum = 0
         for pic in image_list:
+            if max_images > 0 and picNum >= max_images:
+                utils.logger.info(f"[XiaoHongShuCrawler.get_note_images] note_id: {note_id} 已达到图片下载上限 {max_images}，停止下载")
+                break
             url = pic.get("url")
             if not url:
                 continue
@@ -516,18 +591,20 @@ class XiaoHongShuCrawler(AbstractCrawler):
         """
         if not config.ENABLE_GET_MEIDAS:
             return
+        if not getattr(config, 'ENABLE_XHS_VIDEO', True):
+            utils.logger.info(f"[XiaoHongShuCrawler.get_notice_video] XHS video download is disabled")
+            return
         note_id = note_item.get("note_id")
 
         videos = xhs_store.get_video_url_arr(note_item)
 
         if not videos:
             return
-        videoNum = 0
-        for url in videos:
-            content = await self.xhs_client.get_note_media(url)
-            await asyncio.sleep(random.random())
-            if content is None:
-                continue
-            extension_file_name = f"{videoNum}.mp4"
-            videoNum += 1
-            await xhs_store.update_xhs_note_video(note_id, content, extension_file_name)
+        # Only download the first video, consistent with dy/bili behavior
+        # File naming is handled by store layer: xhs_{note_id}.mp4
+        content = await self.xhs_client.get_note_media(videos[0])
+        await asyncio.sleep(random.random())
+        if content is None:
+            return
+        extension_file_name = f"video.mp4"
+        await xhs_store.update_xhs_note_video(note_id, content, extension_file_name)

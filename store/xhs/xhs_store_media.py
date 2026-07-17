@@ -34,9 +34,9 @@ import config
 class XiaoHongShuImage(AbstractStoreImage):
     def __init__(self):
         if config.SAVE_DATA_PATH:
-            self.image_store_path = f"{config.SAVE_DATA_PATH}/xhs/images"
+            self.image_store_path = f"{config.SAVE_DATA_PATH}/images/xhs"
         else:
-            self.image_store_path = "data/xhs/images"
+            self.image_store_path = "data/images/xhs"
 
     async def store_image(self, image_content_item: Dict):
         """
@@ -85,9 +85,9 @@ class XiaoHongShuImage(AbstractStoreImage):
 class XiaoHongShuVideo(AbstractStoreVideo):
     def __init__(self):
         if config.SAVE_DATA_PATH:
-            self.video_store_path = f"{config.SAVE_DATA_PATH}/xhs/videos"
+            self.video_store_path = f"{config.SAVE_DATA_PATH}/video"
         else:
-            self.video_store_path = "data/xhs/videos"
+            self.video_store_path = "data/video"
 
     async def store_video(self, video_content_item: Dict):
         """
@@ -112,7 +112,8 @@ class XiaoHongShuVideo(AbstractStoreVideo):
         Returns:
 
         """
-        return f"{self.video_store_path}/{notice_id}/{extension_file_name}"
+        # 使用与抖音、B站一致的命名格式：xhs_{notice_id}.mp4
+        return f"{self.video_store_path}/xhs_{notice_id}.mp4"
 
     async def save_video(self, notice_id: str, video_content: str, extension_file_name):
         """
@@ -126,7 +127,7 @@ class XiaoHongShuVideo(AbstractStoreVideo):
         Returns:
 
         """
-        pathlib.Path(self.video_store_path + "/" + notice_id).mkdir(parents=True, exist_ok=True)
+        pathlib.Path(self.video_store_path).mkdir(parents=True, exist_ok=True)
         save_file_name = self.make_save_file_name(notice_id, extension_file_name)
         async with aiofiles.open(save_file_name, 'wb') as f:
             await f.write(video_content)

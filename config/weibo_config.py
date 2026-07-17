@@ -38,3 +38,6 @@ WEIBO_CREATOR_ID_LIST = [
 # Whether to enable the function of crawling the full text of Weibo. It is enabled by default.
 # If turned on, it will increase the probability of being risk controlled, which is equivalent to a keyword search request that will traverse all posts and request the post details again.
 ENABLE_WEIBO_FULL_TEXT = True
+
+# Maximum number of images to download per note/video_id. Set to 0 for unlimited.
+WEIBO_MAX_IMAGES_COUNT = 2

@@ -61,12 +61,32 @@ on:
         type: boolean
         default: true
       enable_video_download:
-        description: '是否下载视频（抖音、B站统一控制）'
+        description: '是否下载视频/媒体（抖音、B站视频，小红书图片+视频统一控制；微博无视频不受影响）'
+        required: true
+        type: boolean
+        default: true
+      enable_dy_video:
+        description: '抖音视频下载'
+        required: true
+        type: boolean
+        default: true
+      enable_bili_video:
+        description: 'B站视频下载'
+        required: true
+        type: boolean
+        default: true
+      enable_xhs_video:
+        description: '小红书视频下载'
+        required: true
+        type: boolean
+        default: true
+      enable_xhs_wb_image:
+        description: '小红书/微博图片下载（与各平台最大图片数XHS_MAX_IMAGES_COUNT/WEIBO_MAX_IMAGES_COUNT配合控制）'
         required: true
         type: boolean
         default: true
       max_images_per_result:
-        description: '每个搜索结果最多下载的图片数'
+        description: 'Tavily每个搜索结果最多下载的图片数'
         required: true
         type: number
         default: 5
@@ -126,11 +146,15 @@ jobs:
         ENABLE_TAVILY_IMG="${{ github.event.inputs.enable_tavily_img }}"
         ENABLE_VIDEO_DOWNLOAD="${{ github.event.inputs.enable_video_download }}"
         MAX_IMAGES_PER_RESULT="${{ github.event.inputs.max_images_per_result }}"
-        
+        ENABLE_DY_VIDEO="${{ github.event.inputs.enable_dy_video }}"
+        ENABLE_BILI_VIDEO="${{ github.event.inputs.enable_bili_video }}"
+        ENABLE_XHS_VIDEO="${{ github.event.inputs.enable_xhs_video }}"
+        ENABLE_XHS_WB_IMAGE="${{ github.event.inputs.enable_xhs_wb_image }}"
+
         echo "PLATFORMS=$PLATFORMS" >> $GITHUB_ENV
         echo "KEYWORDS=$KEYWORDS" >> $GITHUB_ENV
-        
-        timeout 19800 python run_crawler.py "$PLATFORMS" "$KEYWORDS" "$TIME_TYPE" "$MAX_NOTES" "$MAX_COMMENTS" "$ENABLE_SUB_COMMENTS" "$ENABLE_TAVILY_IMG" "$MAX_IMAGES_PER_RESULT" "$ENABLE_VIDEO_DOWNLOAD" || echo "⚠️ 爬虫超时或失败，将尝试打包已采集的数据"
+
+        timeout 19800 python run_crawler.py "$PLATFORMS" "$KEYWORDS" "$TIME_TYPE" "$MAX_NOTES" "$MAX_COMMENTS" "$ENABLE_SUB_COMMENTS" "$ENABLE_TAVILY_IMG" "$MAX_IMAGES_PER_RESULT" "$ENABLE_VIDEO_DOWNLOAD" "$ENABLE_DY_VIDEO" "$ENABLE_BILI_VIDEO" "$ENABLE_XHS_VIDEO" "$ENABLE_XHS_WB_IMAGE" || echo "⚠️ 爬虫超时或失败，将尝试打包已采集的数据"
     - name: Diagnose crawler output
       if: always()
       run: |

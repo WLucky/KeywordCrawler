@@ -153,6 +153,9 @@ class DouYinCrawler(AbstractCrawler):
                 # Get the information and comments of the specified creator
                 await self.get_creators_and_videos()
 
+            # 输出最终总评论量
+            total_comments = douyin_store.get_comment_total_count()
+            utils.logger.info(f"[DouYinCrawler.start] 本次共抓取评论总数: {total_comments} 条")
             utils.logger.info("[DouYinCrawler.start] Douyin Crawler finished ...")
 
     async def search(self) -> None:

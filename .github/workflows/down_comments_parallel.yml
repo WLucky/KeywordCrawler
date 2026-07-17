@@ -58,12 +58,32 @@ on:
         type: boolean
         default: true
       enable_video_download:
-        description: '是否下载视频（抖音、B站统一控制）'
+        description: '是否下载视频/媒体（抖音、B站视频，小红书图片+视频统一控制；微博无视频不受影响）'
+        required: true
+        type: boolean
+        default: true
+      enable_dy_video:
+        description: '抖音视频下载'
+        required: true
+        type: boolean
+        default: true
+      enable_bili_video:
+        description: 'B站视频下载'
+        required: true
+        type: boolean
+        default: false
+      enable_xhs_video:
+        description: '小红书视频下载'
+        required: true
+        type: boolean
+        default: true
+      enable_xhs_wb_image:
+        description: '小红书/微博图片下载（与各平台最大图片数XHS_MAX_IMAGES_COUNT/WEIBO_MAX_IMAGES_COUNT配合控制）'
         required: true
         type: boolean
         default: true
       max_images_per_result:
-        description: '每个搜索结果最多下载的图片数'
+        description: 'Tavily每个搜索结果最多下载的图片数'
         required: true
         type: number
         default: 5
@@ -112,6 +132,14 @@ jobs:
           echo "platforms_str=$platforms_str" >> "$GITHUB_OUTPUT"
           echo "DEBUG: platforms_str=\"$platforms_str\""
           echo "DEBUG: platforms_json=\"$platforms_json\""
+      - name: Create release for data transfer
+        run: |
+          gh release create Comments-${{ github.run_id }} \
+            --title "数据采集中..." \
+            --notes "爬虫数据采集中，请稍后..." \
+            --repo ${{ github.repository }} || echo "Release already exists"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   crawl:
     needs: prepare
@@ -144,7 +172,7 @@ jobs:
         playwright install
     - name: Run crawler for ${{ matrix.platform }}
       run: |
-        timeout 19800 python run_crawler.py "${{ matrix.platform }}" "${{ github.event.inputs.keywords }}" "${{ github.event.inputs.time_type }}" "${{ github.event.inputs.max_notes }}" "${{ github.event.inputs.max_comments }}" "${{ github.event.inputs.enable_sub_comments }}" "${{ github.event.inputs.enable_tavily_img }}" "${{ github.event.inputs.max_images_per_result }}" "${{ github.event.inputs.enable_video_download }}" || echo "⚠️ 平台 ${{ matrix.platform }} 爬虫超时或失败，将尝试打包已采集的数据"
+        timeout 19800 python run_crawler.py "${{ matrix.platform }}" "${{ github.event.inputs.keywords }}" "${{ github.event.inputs.time_type }}" "${{ github.event.inputs.max_notes }}" "${{ github.event.inputs.max_comments }}" "${{ github.event.inputs.enable_sub_comments }}" "${{ github.event.inputs.enable_tavily_img }}" "${{ github.event.inputs.max_images_per_result }}" "${{ github.event.inputs.enable_video_download }}" "${{ github.event.inputs.enable_dy_video }}" "${{ github.event.inputs.enable_bili_video }}" "${{ github.event.inputs.enable_xhs_video }}" "${{ github.event.inputs.enable_xhs_wb_image }}" || echo "⚠️ 平台 ${{ matrix.platform }} 爬虫超时或失败，将尝试打包已采集的数据"
     - name: Diagnose crawler output
       if: always()
       run: |
@@ -157,12 +185,39 @@ jobs:
         echo ""
         echo "当前工作目录:"
         ls -la
-    - name: Upload platform data
+    - name: Upload platform xlsx as artifact
       if: always()
       uses: actions/upload-artifact@v4
       with:
-        name: data-${{ matrix.platform }}
-        path: data/
+        name: xlsx-${{ matrix.platform }}
+        path: data/xlsx/
+        if-no-files-found: ignore
+    - name: Upload platform data to release
+      if: always()
+      run: |
+        if [ -d "data" ] && [ "$(find data/ -type f 2>/dev/null | head -1)" ]; then
+          PLATFORM="${{ matrix.platform }}"
+          RUN_ID="${{ github.run_id }}"
+          echo "打包 $PLATFORM 数据..."
+          rm -f data-${PLATFORM}.z* data-${PLATFORM}.zip
+          zip -r -UN=UTF8 -s 500m "data-${PLATFORM}.zip" data/
+          for f in data-${PLATFORM}.z*; do
+            [ -f "$f" ] || continue
+            for attempt in 1 2 3; do
+              if gh release upload Comments-${RUN_ID} "$f" --clobber --repo ${{ github.repository }}; then
+                echo "✓ $f 上传成功"
+                break
+              else
+                echo "✗ $f 上传失败 (第 $attempt 次)，30秒后重试..."
+                if [ $attempt -lt 3 ]; then sleep 30; else echo "✗ $f 重试3次仍失败"; exit 1; fi
+              fi
+            done
+          done
+        else
+          echo "警告: data 目录为空或不存在，跳过上传"
+        fi
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   merge_and_release:
     needs: crawl
@@ -179,20 +234,38 @@ jobs:
         python -m pip install --upgrade pip
         pip install openpyxl
         if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
-    - name: Download all artifacts
-      uses: actions/download-artifact@v4
-      with:
-        path: artifacts/
-    - name: Diagnose downloaded artifacts
+    - name: Download platform data from release
       run: |
-        echo "=== 下载的 Artifacts 目录结构 ==="
-        echo "Artifacts 目录内容:"
+        mkdir -p artifacts release-assets
+        gh release download Comments-${{ github.run_id }} \
+          -D ./release-assets/ \
+          --pattern "data-*.z*" \
+          --repo ${{ github.repository }} || echo "无平台数据可下载"
+        echo "下载的文件:"
+        ls -la release-assets/ 2>/dev/null || echo "release-assets 目录为空"
+        for zipfile in ./release-assets/data-*.zip; do
+          [ -f "$zipfile" ] || continue
+          platform=$(basename "$zipfile" | sed 's/data-//' | sed 's/\.zip//')
+          echo "解压 $platform 数据..."
+          if [ -f "./release-assets/data-${platform}.z01" ]; then
+            zip -s 0 "$zipfile" --out "./release-assets/data-${platform}-full.zip"
+            unzip -o "./release-assets/data-${platform}-full.zip" -d "artifacts/data-${platform}/"
+          else
+            unzip -o "$zipfile" -d "artifacts/data-${platform}/"
+          fi
+        done
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    - name: Diagnose downloaded data
+      run: |
+        echo "=== 解压后的数据目录结构 ==="
+        echo "artifacts 目录内容:"
         ls -la artifacts/
         echo ""
-        echo "Artifacts 完整目录树:"
+        echo "artifacts 完整目录树:"
         find artifacts/ -type f | head -50
         echo ""
-        echo "Artifacts 目录大小:"
+        echo "artifacts 目录大小:"
         du -sh artifacts/
     - name: Merge and summarize data
       run: |
@@ -257,7 +330,7 @@ jobs:
           echo "MARKDOWN_CONTENT=" >> $GITHUB_OUTPUT
         fi
 
-    - name: Create GitHub Release
+    - name: Update GitHub Release
       if: always()
       uses: softprops/action-gh-release@v2
       with:
@@ -304,5 +377,17 @@ jobs:
             fi
           done
         done
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    - name: Delete per-platform assets from release
+      run: |
+        echo "删除各平台独立数据包..."
+        gh release view Comments-${{ github.run_id }} --json assets --jq '.assets[].name' | \
+          grep '^data-.*\.z' | \
+          while read asset; do
+            echo "删除: $asset"
+            gh release delete-asset Comments-${{ github.run_id }} "$asset" --yes
+          done
+        echo "清理完成"
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

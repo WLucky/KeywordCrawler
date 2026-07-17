@@ -26,6 +26,7 @@ import asyncio
 import os
 # import random  # Removed as we now use fixed config.CRAWLER_MAX_SLEEP_SEC intervals
 from asyncio import Task
+from datetime import datetime, timedelta
 from typing import Dict, List, Optional, Tuple
 
 from playwright.async_api import (
@@ -51,6 +52,45 @@ from .help import filter_search_result_card
 from .login import WeiboLogin
 
 
+def is_video_in_time_range(note_info: Dict, target_days: int) -> bool:
+    """
+    判断微博是否在目标时间范围内
+
+    Args:
+        note_info: 微博信息字典
+        target_days: 目标时间范围（天数）
+
+    Returns:
+        True 如果微博在时间范围内，False 否则
+    """
+    if target_days <= 0:
+        return True
+
+    mblog = note_info.get("mblog")
+    if not mblog:
+        utils.logger.warning(f"[is_video_in_time_range] 无法获取微博信息，默认保留")
+        return True
+
+    created_at = mblog.get("created_at")
+    if not created_at:
+        utils.logger.warning(f"[is_video_in_time_range] 无法获取微博发布时间，默认保留")
+        return True
+
+    try:
+        create_timestamp = utils.rfc2822_to_timestamp(created_at)
+        if not create_timestamp:
+            utils.logger.warning(f"[is_video_in_time_range] 时间戳转换失败，默认保留")
+            return True
+        
+        note_time = datetime.fromtimestamp(create_timestamp)
+        time_range_start = datetime.now() - timedelta(days=target_days)
+        is_in_range = note_time >= time_range_start
+        return is_in_range
+    except Exception as e:
+        utils.logger.error(f"[is_video_in_time_range] 时间解析失败: {e}")
+        return True
+
+
 class WeiboCrawler(AbstractCrawler):
     context_page: Page
     wb_client: WeiboClient
@@ -64,6 +104,7 @@ class WeiboCrawler(AbstractCrawler):
         self.mobile_user_agent = utils.get_mobile_user_agent()
         self.cdp_manager = None
         self.ip_proxy_pool = None  # Proxy IP pool for automatic proxy refresh
+        self.downloaded_images_count = 0  # Track total downloaded images
 
     async def start(self):
         playwright_proxy_format, httpx_proxy_format = None, None
@@ -131,6 +172,9 @@ class WeiboCrawler(AbstractCrawler):
                 await self.get_creators_and_notes()
             else:
                 pass
+            # 输出最终总评论量
+            total_comments = weibo_store.get_comment_total_count()
+            utils.logger.info(f"[WeiboCrawler.start] 本次共抓取评论总数: {total_comments} 条")
             utils.logger.info("[WeiboCrawler.start] Weibo Crawler finished ...")
 
     async def search(self):
@@ -141,9 +185,12 @@ class WeiboCrawler(AbstractCrawler):
         utils.logger.info("[WeiboCrawler.search] Begin search weibo keywords")
         weibo_limit_count = 10  # weibo limit page fixed value
         user_max_notes = config.CRAWLER_MAX_NOTES_COUNT
-        if user_max_notes < weibo_limit_count:
-            user_max_notes = weibo_limit_count
         start_page = config.START_PAGE
+        
+        enable_timestamp_filter = getattr(config, 'ENABLE_TIMESTAMP_FILTER', True)
+        target_time_range_days = getattr(config, 'TARGET_TIME_RANGE_DAYS', 0)
+        filter_multiplier = getattr(config, 'TIMESTAMP_FILTER_MULTIPLIER', 1.5)
+        max_scan_count = int(user_max_notes * filter_multiplier)
 
         # Set the search type based on the configuration for weibo
         if config.WEIBO_SEARCH_TYPE == "default":
@@ -165,7 +212,16 @@ class WeiboCrawler(AbstractCrawler):
             utils.logger.info(f"[WeiboCrawler.search] Current search keyword: {keyword}")
             page = 1
             total_crawled = 0
+            scanned_count = 0
+            
+            if enable_timestamp_filter and target_time_range_days > 0:
+                utils.logger.info(f"[WeiboCrawler.search] 启用时间戳过滤，目标时间范围: {target_time_range_days}天，遍历上限: {max_scan_count}条微博")
+            
             while total_crawled < user_max_notes:
+                if scanned_count >= max_scan_count:
+                    utils.logger.info(f"[WeiboCrawler.search] 已扫描 {scanned_count} 条微博，达到遍历上限 {max_scan_count}，停止搜索")
+                    break
+                
                 if page < start_page:
                     utils.logger.info(f"[WeiboCrawler.search] Skip page: {page}")
                     page += 1
@@ -174,24 +230,45 @@ class WeiboCrawler(AbstractCrawler):
                 search_res = await self.wb_client.get_note_by_keyword(keyword=keyword, page=page, search_type=search_type)
                 note_id_list: List[str] = []
                 note_list = filter_search_result_card(search_res.get("cards"))
+                # Only fetch the number of notes we still need, avoid over-fetching
+                remaining = user_max_notes - total_crawled
+                note_list_to_fetch = note_list[:remaining]
+                utils.logger.info(f"[WeiboCrawler.search] 页面返回 {len(note_list)} 条微博，只需获取 {len(note_list_to_fetch)} 条（剩余需求: {remaining}）")
                 # If full text fetching is enabled, batch get full text of posts
-                note_list = await self.batch_get_notes_full_text(note_list)
-                for note_item in note_list:
+                note_list_to_fetch = await self.batch_get_notes_full_text(note_list_to_fetch)
+                for note_item in note_list_to_fetch:
+                    if scanned_count >= max_scan_count:
+                        utils.logger.info(f"[WeiboCrawler.search] 已扫描 {scanned_count} 条微博，达到遍历上限 {max_scan_count}，停止搜索")
+                        break
+                        
                     if note_item and total_crawled < user_max_notes:
-                        mblog: Dict = note_item.get("mblog")
-                        if mblog:
-                            note_id = mblog.get("id")
-                            
-                            if note_id in processed_note_ids:
-                                utils.logger.debug(f"[WeiboCrawler.search] 微博 {note_id} 已被其他关键词处理过，跳过")
-                                continue
-                            
-                            processed_note_ids.add(note_id)
-                            note_id_list.append(note_id)
-                            await weibo_store.update_weibo_note(note_item)
-                            await self.get_note_images(mblog)
+                        scanned_count += 1
+                        
+                        should_include = True
+                        if enable_timestamp_filter and target_time_range_days > 0:
+                            should_include = is_video_in_time_range(note_item, target_time_range_days)
+                            if not should_include:
+                                utils.logger.debug(f"[WeiboCrawler.search] 微博 {note_item.get('mblog', {}).get('id')} 时间戳不在目标范围内，已过滤")
+                        
+                        if should_include:
+                            mblog: Dict = note_item.get("mblog")
+                            if mblog:
+                                note_id = mblog.get("id")
+                                
+                                if note_id in processed_note_ids:
+                                    utils.logger.debug(f"[WeiboCrawler.search] 微博 {note_id} 已被其他关键词处理过，跳过")
+                                    continue
+                                
+                                processed_note_ids.add(note_id)
+                                note_id_list.append(note_id)
+                                await weibo_store.update_weibo_note(note_item)
+                                await self.get_note_images(mblog)
                             total_crawled += 1
                             utils.logger.info(f"[WeiboCrawler.search] 已抓取 {total_crawled}/{user_max_notes} 条微博")
+                            
+                            if total_crawled >= user_max_notes:
+                                utils.logger.info(f"[WeiboCrawler.search] 已达到用户设置的抓取数量 {user_max_notes}，停止处理当前页面")
+                                break
 
                 page += 1
 
@@ -205,7 +282,7 @@ class WeiboCrawler(AbstractCrawler):
                     utils.logger.info(f"[WeiboCrawler.search] 已达到用户设置的抓取数量 {user_max_notes}，停止获取更多微博")
                     break
             
-            utils.logger.info(f"[WeiboCrawler.search] keyword:{keyword}, 最终获取 {total_crawled} 条微博")
+            utils.logger.info(f"[WeiboCrawler.search] keyword:{keyword}, 最终获取 {total_crawled} 条微博（共扫描 {scanned_count} 条）")
 
     async def get_specified_notes(self):
         """
@@ -276,7 +353,7 @@ class WeiboCrawler(AbstractCrawler):
                 await asyncio.sleep(config.CRAWLER_MAX_SLEEP_SEC)
                 utils.logger.info(f"[WeiboCrawler.get_note_comments] Sleeping for {config.CRAWLER_MAX_SLEEP_SEC} seconds before fetching comments for note {note_id}")
 
-                await self.wb_client.get_note_all_comments(
+                comment_count = await self.wb_client.get_note_all_comments(
                     note_id=note_id,
                     crawl_interval=config.CRAWLER_MAX_SLEEP_SEC,  # Use fixed interval instead of random
                     callback=weibo_store.batch_update_weibo_note_comments,
@@ -284,6 +361,7 @@ class WeiboCrawler(AbstractCrawler):
                 )
 
                 utils.logger.info(f"[WeiboCrawler.get_note_comments] note_id: {note_id} comments have all been obtained and filtered ...")
+                utils.logger.info(f"[WeiboCrawler.get_note_comments] note_id: {note_id} 本次共获取 {comment_count} 条评论")
             except DataFetchError as ex:
                 utils.logger.error(f"[WeiboCrawler.get_note_comments] get note_id: {note_id} comment error: {ex}")
             except Exception as e:
@@ -298,11 +376,22 @@ class WeiboCrawler(AbstractCrawler):
         if not config.ENABLE_GET_MEIDAS:
             utils.logger.info(f"[WeiboCrawler.get_note_images] Crawling image mode is not enabled")
             return
+        if not getattr(config, 'ENABLE_XHS_WB_IMAGE', True):
+            utils.logger.info(f"[WeiboCrawler.get_note_images] 微博图片下载已关闭（ENABLE_XHS_WB_IMAGE=False）")
+            return
 
+        max_images = getattr(config, 'WEIBO_MAX_IMAGES_COUNT', 2)
+        note_id = mblog.get("id") or mblog.get("mid") or mblog.get("mblogid", "")
+        
         pics: List = mblog.get("pics")
         if not pics:
             return
+        downloaded_count = 0
         for pic in pics:
+            if max_images > 0 and downloaded_count >= max_images:
+                utils.logger.info(f"[WeiboCrawler.get_note_images] 已达到本条微博图片下载上限 {max_images}，停止下载")
+                break
+                
             if isinstance(pic, str):
                 url = pic
                 pid = url.split("/")[-1].split(".")[0]
@@ -318,7 +407,9 @@ class WeiboCrawler(AbstractCrawler):
             utils.logger.info(f"[WeiboCrawler.get_note_images] Sleeping for {config.CRAWLER_MAX_SLEEP_SEC} seconds after fetching image")
             if content != None:
                 extension_file_name = url.split(".")[-1]
-                await weibo_store.update_weibo_note_image(pid, content, extension_file_name)
+                await weibo_store.update_weibo_note_image(note_id, pid, content, extension_file_name)
+                downloaded_count += 1
+                utils.logger.info(f"[WeiboCrawler.get_note_images] 本条微博已下载 {downloaded_count}/{max_images} 张图片")
 
     async def get_creators_and_notes(self) -> None:
         """

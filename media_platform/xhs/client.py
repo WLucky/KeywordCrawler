@@ -404,7 +404,7 @@ class XiaoHongShuClient(AbstractApiClient, ProxyRefreshMixin):
         self,
         note_id: str,
         xsec_token: str,
-        crawl_interval: float = 1.0,
+        crawl_interval: float = 0,
         callback: Optional[Callable] = None,
         max_count: int = 10,
     ) -> List[Dict]:
@@ -438,7 +438,8 @@ class XiaoHongShuClient(AbstractApiClient, ProxyRefreshMixin):
                 comments = comments[: max_count - len(result)]
             if callback:
                 await callback(note_id, comments)
-            await asyncio.sleep(crawl_interval)
+            if crawl_interval > 0:
+                await asyncio.sleep(crawl_interval)
             result.extend(comments)
             sub_comments = await self.get_comments_all_sub_comments(
                 comments=comments,
@@ -447,13 +448,13 @@ class XiaoHongShuClient(AbstractApiClient, ProxyRefreshMixin):
                 callback=callback,
             )
             result.extend(sub_comments)
-        return result
+        return len(result)
 
     async def get_comments_all_sub_comments(
         self,
         comments: List[Dict],
         xsec_token: str,
-        crawl_interval: float = 1.0,
+        crawl_interval: float = 0,
         callback: Optional[Callable] = None,
     ) -> List[Dict]:
         """
@@ -513,7 +514,8 @@ class XiaoHongShuClient(AbstractApiClient, ProxyRefreshMixin):
                         comments = comments_res["comments"]
                         if callback:
                             await callback(note_id, comments)
-                        await asyncio.sleep(crawl_interval)
+                        if crawl_interval > 0:
+                            await asyncio.sleep(crawl_interval)
                         result.extend(comments)
                     except DataFetchError as e:
                         utils.logger.warning(
@@ -643,7 +645,8 @@ class XiaoHongShuClient(AbstractApiClient, ProxyRefreshMixin):
                 await callback(notes_to_add)
 
             result.extend(notes_to_add)
-            await asyncio.sleep(crawl_interval)
+            if crawl_interval > 0:
+                await asyncio.sleep(crawl_interval)
 
         utils.logger.info(
             f"[XiaoHongShuClient.get_all_notes_by_creator] Finished getting notes for user {user_id}, total: {len(result)}"

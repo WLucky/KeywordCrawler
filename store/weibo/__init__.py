@@ -30,6 +30,9 @@ from var import source_keyword_var
 from .weibo_store_media import *
 from ._store_impl import *
 
+# 评论抓取计数器（所有微博累计）
+_comment_total_count = 0
+
 
 class WeibostoreFactory:
     STORES = {
@@ -118,10 +121,19 @@ async def batch_update_weibo_note_comments(note_id: str, comments: List[Dict]):
     Returns:
 
     """
+    global _comment_total_count
     if not comments:
         return
     for comment_item in comments:
         await update_weibo_note_comment(note_id, comment_item)
+        _comment_total_count += 1
+        if _comment_total_count % 50 == 0:
+            utils.logger.info(f"[store.weibo] 已抓取评论总数: {_comment_total_count}")
+
+
+def get_comment_total_count() -> int:
+    """获取已抓取的评论总数"""
+    return _comment_total_count
 
 
 async def update_weibo_note_comment(note_id: str, comment_item: Dict):
@@ -159,14 +171,14 @@ async def update_weibo_note_comment(note_id: str, comment_item: Dict):
         "profile_url": user_info.get("profile_url", ""),
         "avatar": user_info.get("profile_image_url", ""),
     }
-    utils.logger.info(f"[store.weibo.update_weibo_note_comment] Weibo note comment: {comment_id}, content: {save_comment_item.get('content', '')[:24]} ...")
     await WeibostoreFactory.create_store().store_comment(comment_item=save_comment_item)
 
 
-async def update_weibo_note_image(picid: str, pic_content, extension_file_name):
+async def update_weibo_note_image(note_id: str, picid: str, pic_content, extension_file_name):
     """
     Save weibo note image to local
     Args:
+        note_id: note id (video_id)
         picid:
         pic_content:
         extension_file_name:
@@ -174,7 +186,7 @@ async def update_weibo_note_image(picid: str, pic_content, extension_file_name):
     Returns:
 
     """
-    await WeiboStoreImage().store_image({"pic_id": picid, "pic_content": pic_content, "extension_file_name": extension_file_name})
+    await WeiboStoreImage().store_image({"note_id": note_id, "pic_id": picid, "pic_content": pic_content, "extension_file_name": extension_file_name})
 
 
 async def save_creator(user_id: str, user_info: Dict):

@@ -31,7 +31,7 @@ class Unbuffered:
 
 sys.stdout = Unbuffered(sys.stdout)
 
-def update_config(platform, keywords, time_type=0, max_notes=15, max_comments=10, enable_sub_comments=False, enable_tavily_img=False, max_images_per_result=3, enable_video_download=True):
+def update_config(platform, keywords, time_type=0, max_notes=15, max_comments=10, enable_sub_comments=False, enable_tavily_img=False, max_images_per_result=3, enable_video_download=True, enable_dy_video=True, enable_bili_video=True, enable_xhs_video=True, enable_wb_video=False, enable_xhs_wb_image=True):
     """更新配置文件中的PLATFORM和KEYWORDS"""
     config_file = 'config/base_config.py'
 
@@ -41,6 +41,12 @@ def update_config(platform, keywords, time_type=0, max_notes=15, max_comments=10
 
     # 更新PLATFORM
     content = re.sub(r'PLATFORM = ".*"', f'PLATFORM = "{platform}"', content)
+
+    # 更新各平台视频下载控制
+    content = re.sub(r'ENABLE_DY_VIDEO = \w+', f'ENABLE_DY_VIDEO = {enable_dy_video}', content)
+    content = re.sub(r'ENABLE_BILI_VIDEO = \w+', f'ENABLE_BILI_VIDEO = {enable_bili_video}', content)
+    content = re.sub(r'ENABLE_XHS_VIDEO = \w+', f'ENABLE_XHS_VIDEO = {enable_xhs_video}', content)
+    content = re.sub(r'ENABLE_WB_VIDEO = \w+', f'ENABLE_WB_VIDEO = {enable_wb_video}', content)
 
     # 更新KEYWORDS
     content = re.sub(r'KEYWORDS = ".*"', f'KEYWORDS = "{keywords}"', content)
@@ -95,7 +101,7 @@ def update_config(platform, keywords, time_type=0, max_notes=15, max_comments=10
         dy_content = re.sub(r'TARGET_TIME_RANGE_DAYS = \d+', f'TARGET_TIME_RANGE_DAYS = {time_type}', dy_content)
 
         # 更新ENABLE_DY_VIDEO_DOWNLOAD
-        dy_content = re.sub(r'ENABLE_DY_VIDEO_DOWNLOAD = \w+', f'ENABLE_DY_VIDEO_DOWNLOAD = {enable_video_download}', dy_content)
+        dy_content = re.sub(r'ENABLE_DY_VIDEO_DOWNLOAD = \w+', f'ENABLE_DY_VIDEO_DOWNLOAD = {enable_dy_video}', dy_content)
 
         with open(dy_config_file, 'w', encoding='utf-8') as f:
             f.write(dy_content)
@@ -214,10 +220,8 @@ def update_config(platform, keywords, time_type=0, max_notes=15, max_comments=10
 
         # 将任意天数适配到小红书支持的排序方式
         # 小红书搜索排序: popularity_descending(最热), time_descending(最新), general(综合)
-        if time_type == 0:
-            xhs_sort_type = "popularity_descending"
-        else:
-            xhs_sort_type = "time_descending"
+        # 默认使用综合排序
+        xhs_sort_type = "general"
 
         # 更新SORT_TYPE
         xhs_content = re.sub(r'SORT_TYPE = ["\'][^"\']*["\']', f'SORT_TYPE = "{xhs_sort_type}"', xhs_content)
@@ -232,16 +236,18 @@ def update_config(platform, keywords, time_type=0, max_notes=15, max_comments=10
         with open(xhs_config_file, 'w', encoding='utf-8') as f:
             f.write(xhs_content)
 
-        # 更新媒体下载配置（小红书只有图片，没有视频）
+        # 更新媒体下载配置（小红书有图片和视频）
         with open(config_file, 'r', encoding='utf-8') as f:
             content = f.read()
         content = re.sub(r'ENABLE_GET_MEIDAS = \w+', f'ENABLE_GET_MEIDAS = {enable_video_download}', content)
+        content = re.sub(r'ENABLE_XHS_WB_IMAGE = \w+', f'ENABLE_XHS_WB_IMAGE = {enable_xhs_wb_image}', content)
         with open(config_file, 'w', encoding='utf-8') as f:
             f.write(content)
 
         print(f'已更新小红书排序类型为: {xhs_sort_type}')
         print(f'已更新小红书时间范围过滤为: {time_type}天')
-        print(f'已更新小红书图片下载为: {enable_video_download}')
+        print(f'已更新小红书媒体下载(图片/视频)为: {enable_video_download}')
+        print(f'已更新小红书图片下载为: {enable_xhs_wb_image}')
     elif platform == 'wb':
         wb_config_file = 'config/weibo_config.py'
         with open(wb_config_file, 'r', encoding='utf-8') as f:
@@ -249,10 +255,8 @@ def update_config(platform, keywords, time_type=0, max_notes=15, max_comments=10
 
         # 将任意天数适配到微博支持的搜索类型
         # 微博搜索类型: default(综合), real_time(实时), popular(热门), video(视频)
-        if time_type == 0:
-            wb_search_type = "default"
-        else:
-            wb_search_type = "real_time"
+        # 默认使用综合搜索
+        wb_search_type = "default"
 
         # 更新WEIBO_SEARCH_TYPE
         wb_content = re.sub(r'WEIBO_SEARCH_TYPE = ["\'][^"\']*["\']', f'WEIBO_SEARCH_TYPE = "{wb_search_type}"', wb_content)
@@ -271,12 +275,13 @@ def update_config(platform, keywords, time_type=0, max_notes=15, max_comments=10
         with open(config_file, 'r', encoding='utf-8') as f:
             content = f.read()
         content = re.sub(r'ENABLE_GET_MEIDAS = \w+', f'ENABLE_GET_MEIDAS = {enable_video_download}', content)
+        content = re.sub(r'ENABLE_XHS_WB_IMAGE = \w+', f'ENABLE_XHS_WB_IMAGE = {enable_xhs_wb_image}', content)
         with open(config_file, 'w', encoding='utf-8') as f:
             f.write(content)
 
         print(f'已更新微博搜索类型为: {wb_search_type}')
         print(f'已更新微博时间范围过滤为: {time_type}天')
-        print(f'已更新微博图片下载为: {enable_video_download}')
+        print(f'已更新微博图片下载为: {enable_xhs_wb_image}（微博无视频）')
 
     print(f'已更新PLATFORM为: {platform}')
     print(f'已更新KEYWORDS为: {keywords}')
@@ -286,7 +291,7 @@ def update_config(platform, keywords, time_type=0, max_notes=15, max_comments=10
 
 import time
 
-def run_crawler(platform, keywords, time_type=0, max_notes=15, max_comments=10, enable_sub_comments=False, enable_tavily_img=False, max_images_per_result=3, enable_video_download=True, max_retries=3, retry_delay=5):
+def run_crawler(platform, keywords, time_type=0, max_notes=15, max_comments=10, enable_sub_comments=False, enable_tavily_img=False, max_images_per_result=3, enable_video_download=True, enable_dy_video=True, enable_bili_video=True, enable_xhs_video=True, enable_wb_video=False, enable_xhs_wb_image=True, max_retries=3, retry_delay=5):
     """运行单个平台的爬虫"""
     print(f'=========================================')
     print(f'开始爬取平台: {platform}')
@@ -297,7 +302,12 @@ def run_crawler(platform, keywords, time_type=0, max_notes=15, max_comments=10, 
     print(f'启用二级评论: {enable_sub_comments}')
     print(f'Tavily图片下载: {enable_tavily_img}')
     print(f'每个搜索结果最大图片数: {max_images_per_result}')
-    print(f'视频下载: {enable_video_download}')
+    print(f'视频下载(总开关): {enable_video_download}')
+    print(f'抖音视频下载: {enable_dy_video}')
+    print(f'B站视频下载: {enable_bili_video}')
+    print(f'小红书视频下载: {enable_xhs_video}')
+    print(f'微博视频下载: {enable_wb_video}（微博无视频）')
+    print(f'小红书/微博图片下载: {enable_xhs_wb_image}')
     print(f'最大重试次数: {max_retries}')
     print(f'重试等待时间: {retry_delay}秒')
     print(f'=========================================')
@@ -305,7 +315,7 @@ def run_crawler(platform, keywords, time_type=0, max_notes=15, max_comments=10, 
     for attempt in range(max_retries + 1):
         try:
             # 更新配置
-            update_config(platform, keywords, time_type, max_notes, max_comments, enable_sub_comments, enable_tavily_img, max_images_per_result, enable_video_download)
+            update_config(platform, keywords, time_type, max_notes, max_comments, enable_sub_comments, enable_tavily_img, max_images_per_result, enable_video_download, enable_dy_video, enable_bili_video, enable_xhs_video, enable_wb_video, enable_xhs_wb_image)
 
             # 运行爬虫
             exit_code = os.system('python main.py')
@@ -957,15 +967,20 @@ def generate_config_json():
 def main():
     """主函数"""
     if len(sys.argv) < 3:
-        print('用法: python run_crawler.py <platforms> <keywords> [time_type] [max_notes] [max_comments] [enable_sub_comments] [enable_tavily_img] [max_images_per_result] [enable_video_download]')
-        print('示例: python run_crawler.py dy,ks 闪充 0 15 10 false false 3 true')
+        print('用法: python run_crawler.py <platforms> <keywords> [time_type] [max_notes] [max_comments] [enable_sub_comments] [enable_tavily_img] [max_images_per_result] [enable_video_download] [enable_dy_video] [enable_bili_video] [enable_xhs_video] [enable_xhs_wb_image] [enable_wb_video]')
+        print('示例: python run_crawler.py dy,ks 闪充 0 15 10 false false 3 true true true true true false')
         print('时间类型: 0=不限, 1=一天内, 7=一周内, 180=半年内')
         print('爬取视频数量: 默认为15')
         print('单视频评论数量: 默认为10')
         print('启用二级评论: true/false, 默认为false')
         print('Tavily图片下载: true/false, 默认为false')
         print('每个搜索结果最大图片数: 默认为3')
-        print('视频下载: true/false, 默认为true')
+        print('视频下载(总开关): true/false, 默认为true')
+        print('抖音视频下载: true/false, 默认为true')
+        print('B站视频下载: true/false, 默认为true')
+        print('小红书视频下载: true/false, 默认为true')
+        print('小红书/微博图片下载: true/false, 默认为true')
+        print('微博视频下载: true/false, 默认为false（微博无视频）')
         sys.exit(1)
 
     platforms_str = sys.argv[1]
@@ -977,6 +992,11 @@ def main():
     enable_tavily_img = sys.argv[7].lower() == 'true' if len(sys.argv) > 7 else False
     max_images_per_result = int(sys.argv[8]) if len(sys.argv) > 8 else 3
     enable_video_download = sys.argv[9].lower() == 'true' if len(sys.argv) > 9 else True
+    enable_dy_video = sys.argv[10].lower() == 'true' if len(sys.argv) > 10 else True
+    enable_bili_video = sys.argv[11].lower() == 'true' if len(sys.argv) > 11 else True
+    enable_xhs_video = sys.argv[12].lower() == 'true' if len(sys.argv) > 12 else True
+    enable_xhs_wb_image = sys.argv[13].lower() == 'true' if len(sys.argv) > 13 else True
+    enable_wb_video = sys.argv[14].lower() == 'true' if len(sys.argv) > 14 else False
 
     # 将平台字符串转换为数组
     platforms = [p.strip() for p in platforms_str.split(',')]
@@ -984,7 +1004,7 @@ def main():
     # 为每个平台运行爬虫
     for platform in platforms:
         try:
-            run_crawler(platform, keywords, time_type, max_notes, max_comments, enable_sub_comments, enable_tavily_img, max_images_per_result, enable_video_download, max_retries=3, retry_delay=5)
+            run_crawler(platform, keywords, time_type, max_notes, max_comments, enable_sub_comments, enable_tavily_img, max_images_per_result, enable_video_download, enable_dy_video, enable_bili_video, enable_xhs_video, enable_wb_video, enable_xhs_wb_image, max_retries=3, retry_delay=5)
         except Exception as e:
             print(f'严重错误: 平台 {platform} 处理过程中发生未捕获的异常: {str(e)}')
             print(f'将继续执行下一个平台...')

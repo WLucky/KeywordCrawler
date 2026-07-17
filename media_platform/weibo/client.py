@@ -225,7 +225,7 @@ class WeiboClient(ProxyRefreshMixin):
             result.extend(comment_list)
             sub_comment_result = await self.get_comments_all_sub_comments(note_id, comment_list, callback)
             result.extend(sub_comment_result)
-        return result
+        return len(result)
 
     @staticmethod
     async def get_comments_all_sub_comments(

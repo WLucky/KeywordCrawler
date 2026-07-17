@@ -36,7 +36,7 @@ class BilibiliVideo(AbstractStoreVideo):
     VIDEO_CONFIG_FILE = "data/video/video_config.json"
 
     def __init__(self):
-        # 使用与抖音一致的存储路径：data/video
+        # 统一视频存储路径：data/video
         if config.SAVE_DATA_PATH:
             self.video_store_path = f"{config.SAVE_DATA_PATH}/video"
         else:

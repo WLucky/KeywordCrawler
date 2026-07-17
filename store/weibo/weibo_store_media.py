@@ -34,9 +34,9 @@ import config
 class WeiboStoreImage(AbstractStoreImage):
     def __init__(self):
         if config.SAVE_DATA_PATH:
-            self.image_store_path = f"{config.SAVE_DATA_PATH}/weibo/images"
+            self.image_store_path = f"{config.SAVE_DATA_PATH}/images/wb"
         else:
-            self.image_store_path = "data/weibo/images"
+            self.image_store_path = "data/images/wb"
 
     async def store_image(self, image_content_item: Dict):
         """
@@ -48,26 +48,28 @@ class WeiboStoreImage(AbstractStoreImage):
         Returns:
 
         """
-        await self.save_image(image_content_item.get("pic_id"), image_content_item.get("pic_content"), image_content_item.get("extension_file_name"))
+        await self.save_image(image_content_item.get("note_id"), image_content_item.get("pic_id"), image_content_item.get("pic_content"), image_content_item.get("extension_file_name"))
 
-    def make_save_file_name(self, picid: str, extension_file_name: str) -> str:
+    def make_save_file_name(self, note_id: str, picid: str, extension_file_name: str) -> str:
         """
         make save file name by store type
 
         Args:
+            note_id: note id (video_id)
             picid: image id
-            extension_file_name: video filename with extension
+            extension_file_name: image filename with extension
 
         Returns:
 
         """
-        return f"{self.image_store_path}/{picid}.{extension_file_name}"
+        return f"{self.image_store_path}/{note_id}/{picid}.{extension_file_name}"
 
-    async def save_image(self, picid: str, pic_content: str, extension_file_name="jpg"):
+    async def save_image(self, note_id: str, picid: str, pic_content: str, extension_file_name="jpg"):
         """
         save image to local
 
         Args:
+            note_id: note id (video_id)
             picid: image id
             pic_content: image content
             extension_file_name: image filename with extension
@@ -75,8 +77,8 @@ class WeiboStoreImage(AbstractStoreImage):
         Returns:
 
         """
-        pathlib.Path(self.image_store_path).mkdir(parents=True, exist_ok=True)
-        save_file_name = self.make_save_file_name(picid, extension_file_name)
+        pathlib.Path(self.image_store_path + "/" + note_id).mkdir(parents=True, exist_ok=True)
+        save_file_name = self.make_save_file_name(note_id, picid, extension_file_name)
         async with aiofiles.open(save_file_name, 'wb') as f:
             await f.write(pic_content)
             utils.logger.info(f"[WeiboImageStoreImplement.save_image] save image {save_file_name} success ...")

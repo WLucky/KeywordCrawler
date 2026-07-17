@@ -215,6 +215,11 @@ async def batch_update_dy_aweme_comments(aweme_id: str, comments: List[Dict]):
             utils.logger.info(f"[store.douyin] 已抓取评论总数: {_comment_total_count}")
 
 
+def get_comment_total_count() -> int:
+    """获取已抓取的评论总数"""
+    return _comment_total_count
+
+
 async def update_dy_aweme_comment(aweme_id: str, comment_item: Dict):
     comment_aweme_id = comment_item.get("aweme_id")
     if aweme_id != comment_aweme_id:

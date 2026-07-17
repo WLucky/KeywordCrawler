@@ -168,6 +168,9 @@ class BilibiliCrawler(AbstractCrawler):
                     await self.get_all_creator_details(config.BILI_CREATOR_ID_LIST)
             else:
                 pass
+            # 输出最终总评论量
+            total_comments = bilibili_store.get_comment_total_count()
+            utils.logger.info(f"[BilibiliCrawler.start] 本次共抓取评论总数: {total_comments} 条")
             utils.logger.info("[BilibiliCrawler.start] Bilibili Crawler finished ...")
 
     async def search(self):
@@ -684,7 +687,10 @@ class BilibiliCrawler(AbstractCrawler):
         """
         try:
             if not config.ENABLE_GET_MEIDAS:
-                utils.logger.info(f"[BilibiliCrawler.get_bilibili_video] Crawling image mode is not enabled")
+                utils.logger.info(f"[BilibiliCrawler.get_bilibili_video] Crawling media mode is not enabled")
+                return
+            if not getattr(config, 'ENABLE_BILI_VIDEO', True):
+                utils.logger.info(f"[BilibiliCrawler.get_bilibili_video] Bili video download is disabled")
                 return
             video_item_view: Dict = video_item.get("View")
             aid = video_item_view.get("aid")
