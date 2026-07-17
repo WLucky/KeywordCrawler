@@ -23,6 +23,7 @@
 # 许可协议: MIT License
 
 import hashlib
+import inspect
 import json
 import time
 from typing import Any, Dict, Optional, Union
@@ -46,12 +47,13 @@ def _patch_xhshow_a3_hash():
     from xhshow.core.crypto import CryptoProcessor
 
     _original_build = CryptoProcessor.build_payload_array
+    _orig_sig = inspect.signature(_original_build)
 
-    def _patched_build(self, hex_parameter, a1_value, app_identifier="xhs-pc-web",
-                       string_param="", timestamp=None, sign_state=None):
-        payload = _original_build(self, hex_parameter, a1_value, app_identifier,
-                                  string_param, timestamp, sign_state)
-        # 仅当 content_string 不含 "{" 时修复 (即 GET 请求)
+    def _patched_build(self, *args, **kwargs):
+        bound = _orig_sig.bind(self, *args, **kwargs)
+        bound.apply_defaults()
+        string_param = bound.arguments.get("string_param", "")
+        payload = _original_build(self, *args, **kwargs)
         if "{" not in string_param:
             correct_md5_hex = hashlib.md5(string_param.encode("utf-8")).hexdigest()
             correct_md5_bytes = [int(correct_md5_hex[i:i + 2], 16) for i in range(0, 32, 2)]
@@ -140,33 +142,44 @@ def sign_with_xhshow(
             payload=data if isinstance(data, dict) else {},
         )
     else:
-        # GET 请求: 构建完整的 content_string 用于签名
-        content_string = _build_sign_string(uri, data, method)
-        cookie_dict = xhshow_client._parse_cookies(cookie_str)
-        a1_value = cookie_dict.get("a1", "")
+        if hasattr(xhshow_client, "sign_headers_get"):
+            params = data if isinstance(data, dict) else {}
+            headers = xhshow_client.sign_headers_get(
+                uri=uri,
+                cookies=cookie_str,
+                params=params,
+            )
+        else:
+            content_string = _build_sign_string(uri, data, method)
+            cookie_dict = xhshow_client._parse_cookies(cookie_str)
+            a1_value = cookie_dict.get("a1", "")
 
-        ts = time.time()
-        d_value = hashlib.md5(content_string.encode("utf-8")).hexdigest()
+            ts = time.time()
+            d_value = hashlib.md5(content_string.encode("utf-8")).hexdigest()
 
-        payload_array = xhshow_client.crypto_processor.build_payload_array(
-            d_value, a1_value, "xhs-pc-web", content_string, ts
-        )
-        xor_result = xhshow_client.crypto_processor.bit_ops.xor_transform_array(payload_array)
-        config = xhshow_client.config
-        x3_b64 = xhshow_client.crypto_processor.b64encoder.encode_x3(
-            xor_result[:config.PAYLOAD_LENGTH]
-        )
-        sig_data = config.SIGNATURE_DATA_TEMPLATE.copy()
-        sig_data["x3"] = config.X3_PREFIX + x3_b64
-        x_s = config.XYS_PREFIX + xhshow_client.crypto_processor.b64encoder.encode(
-            json.dumps(sig_data, separators=(",", ":"), ensure_ascii=False)
-        )
-        headers = {
-            "x-s": x_s,
-            "x-s-common": xhshow_client.sign_xs_common(cookie_dict),
-            "x-t": str(xhshow_client.get_x_t(ts)),
-            "x-b3-traceid": xhshow_client.get_b3_trace_id(),
-        }
+            payload_array = xhshow_client.crypto_processor.build_payload_array(
+                hex_parameter=d_value,
+                a1_value=a1_value,
+                app_identifier="xhs-pc-web",
+                string_param=content_string,
+                timestamp=ts,
+            )
+            xor_result = xhshow_client.crypto_processor.bit_ops.xor_transform_array(payload_array)
+            config = xhshow_client.config
+            x3_b64 = xhshow_client.crypto_processor.b64encoder.encode_x3(
+                xor_result[:config.PAYLOAD_LENGTH]
+            )
+            sig_data = config.SIGNATURE_DATA_TEMPLATE.copy()
+            sig_data["x3"] = config.X3_PREFIX + x3_b64
+            x_s = config.XYS_PREFIX + xhshow_client.crypto_processor.b64encoder.encode(
+                json.dumps(sig_data, separators=(",", ":"), ensure_ascii=False)
+            )
+            headers = {
+                "x-s": x_s,
+                "x-s-common": xhshow_client.sign_xs_common(cookie_dict),
+                "x-t": str(xhshow_client.get_x_t(ts)),
+                "x-b3-traceid": xhshow_client.get_b3_trace_id(),
+            }
 
     return {
         "x-s": headers.get("x-s", ""),

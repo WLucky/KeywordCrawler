@@ -57,11 +57,6 @@ on:
         required: true
         type: boolean
         default: true
-      enable_video_download:
-        description: '是否下载视频/媒体（抖音、B站视频，小红书图片+视频统一控制；微博无视频不受影响）'
-        required: true
-        type: boolean
-        default: true
       enable_dy_video:
         description: '抖音视频下载'
         required: true
@@ -76,9 +71,9 @@ on:
         description: '小红书视频下载'
         required: true
         type: boolean
-        default: true
+        default: false
       enable_xhs_wb_image:
-        description: '小红书/微博图片下载（与各平台最大图片数XHS_MAX_IMAGES_COUNT/WEIBO_MAX_IMAGES_COUNT配合控制）'
+        description: '小红书/微博图片下载'
         required: true
         type: boolean
         default: true
@@ -172,7 +167,7 @@ jobs:
         playwright install
     - name: Run crawler for ${{ matrix.platform }}
       run: |
-        timeout 19800 python run_crawler.py "${{ matrix.platform }}" "${{ github.event.inputs.keywords }}" "${{ github.event.inputs.time_type }}" "${{ github.event.inputs.max_notes }}" "${{ github.event.inputs.max_comments }}" "${{ github.event.inputs.enable_sub_comments }}" "${{ github.event.inputs.enable_tavily_img }}" "${{ github.event.inputs.max_images_per_result }}" "${{ github.event.inputs.enable_video_download }}" "${{ github.event.inputs.enable_dy_video }}" "${{ github.event.inputs.enable_bili_video }}" "${{ github.event.inputs.enable_xhs_video }}" "${{ github.event.inputs.enable_xhs_wb_image }}" || echo "⚠️ 平台 ${{ matrix.platform }} 爬虫超时或失败，将尝试打包已采集的数据"
+        timeout 19800 python run_crawler.py "${{ matrix.platform }}" "${{ github.event.inputs.keywords }}" "${{ github.event.inputs.time_type }}" "${{ github.event.inputs.max_notes }}" "${{ github.event.inputs.max_comments }}" "${{ github.event.inputs.enable_sub_comments }}" "${{ github.event.inputs.enable_tavily_img }}" "${{ github.event.inputs.max_images_per_result }}" "${{ github.event.inputs.enable_dy_video }}" "${{ github.event.inputs.enable_bili_video }}" "${{ github.event.inputs.enable_xhs_video }}" "${{ github.event.inputs.enable_xhs_wb_image }}" || echo "⚠️ 平台 ${{ matrix.platform }} 爬虫超时或失败，将尝试打包已采集的数据"
     - name: Diagnose crawler output
       if: always()
       run: |

@@ -422,7 +422,8 @@ class XiaoHongShuClient(AbstractApiClient, ProxyRefreshMixin):
         result = []
         comments_has_more = True
         comments_cursor = ""
-        while comments_has_more and len(result) < max_count:
+        total_fetched = 0
+        while comments_has_more and total_fetched < max_count:
             comments_res = await self.get_note_comments(
                 note_id=note_id, xsec_token=xsec_token, cursor=comments_cursor
             )
@@ -434,20 +435,25 @@ class XiaoHongShuClient(AbstractApiClient, ProxyRefreshMixin):
                 )
                 break
             comments = comments_res["comments"]
-            if len(result) + len(comments) > max_count:
-                comments = comments[: max_count - len(result)]
+            if total_fetched + len(comments) > max_count:
+                comments = comments[: max_count - total_fetched]
             if callback:
                 await callback(note_id, comments)
             if crawl_interval > 0:
                 await asyncio.sleep(crawl_interval)
             result.extend(comments)
-            sub_comments = await self.get_comments_all_sub_comments(
-                comments=comments,
-                xsec_token=xsec_token,
-                crawl_interval=crawl_interval,
-                callback=callback,
-            )
-            result.extend(sub_comments)
+            total_fetched += len(comments)
+            remaining = max_count - total_fetched
+            if remaining > 0:
+                sub_comments = await self.get_comments_all_sub_comments(
+                    comments=comments,
+                    xsec_token=xsec_token,
+                    crawl_interval=crawl_interval,
+                    callback=callback,
+                    max_count=remaining,
+                )
+                result.extend(sub_comments)
+                total_fetched += len(sub_comments)
         return len(result)
 
     async def get_comments_all_sub_comments(
@@ -456,6 +462,7 @@ class XiaoHongShuClient(AbstractApiClient, ProxyRefreshMixin):
         xsec_token: str,
         crawl_interval: float = 0,
         callback: Optional[Callable] = None,
+        max_count: Optional[int] = None,
     ) -> List[Dict]:
         """
         Get all second-level comments under specified first-level comments, this method will continuously find all second-level comment information under first-level comments
@@ -464,6 +471,7 @@ class XiaoHongShuClient(AbstractApiClient, ProxyRefreshMixin):
             xsec_token: Verification token
             crawl_interval: Crawl delay per comment (seconds)
             callback: Callback after one comment crawl ends
+            max_count: Maximum number of sub-comments to fetch
 
         Returns:
 
@@ -476,11 +484,21 @@ class XiaoHongShuClient(AbstractApiClient, ProxyRefreshMixin):
 
         result = []
         for comment in comments:
+            if max_count is not None and len(result) >= max_count:
+                break
             try:
                 note_id = comment.get("note_id")
                 sub_comments = comment.get("sub_comments")
                 if sub_comments and callback:
+                    if max_count is not None:
+                        remaining = max_count - len(result)
+                        if len(sub_comments) > remaining:
+                            sub_comments = sub_comments[:remaining]
                     await callback(note_id, sub_comments)
+                    result.extend(sub_comments)
+
+                if max_count is not None and len(result) >= max_count:
+                    break
 
                 sub_comment_has_more = comment.get("sub_comment_has_more")
                 if not sub_comment_has_more:
@@ -490,6 +508,8 @@ class XiaoHongShuClient(AbstractApiClient, ProxyRefreshMixin):
                 sub_comment_cursor = comment.get("sub_comment_cursor")
 
                 while sub_comment_has_more:
+                    if max_count is not None and len(result) >= max_count:
+                        break
                     try:
                         comments_res = await self.get_note_sub_comments(
                             note_id=note_id,
@@ -511,12 +531,14 @@ class XiaoHongShuClient(AbstractApiClient, ProxyRefreshMixin):
                                 f"[XiaoHongShuClient.get_comments_all_sub_comments] No 'comments' key found in response: {comments_res}"
                             )
                             break
-                        comments = comments_res["comments"]
+                        new_comments = comments_res["comments"]
+                        if max_count is not None and len(result) + len(new_comments) > max_count:
+                            new_comments = new_comments[: max_count - len(result)]
                         if callback:
-                            await callback(note_id, comments)
+                            await callback(note_id, new_comments)
                         if crawl_interval > 0:
                             await asyncio.sleep(crawl_interval)
-                        result.extend(comments)
+                        result.extend(new_comments)
                     except DataFetchError as e:
                         utils.logger.warning(
                             f"[XiaoHongShuClient.get_comments_all_sub_comments] Failed to get sub-comments for note_id: {note_id}, root_comment_id: {root_comment_id}, error: {e}. Skipping this comment's sub-comments."

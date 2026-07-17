@@ -211,20 +211,25 @@ class WeiboClient(ProxyRefreshMixin):
         is_end = False
         max_id = -1
         max_id_type = 0
-        while not is_end and len(result) < max_count:
+        total_fetched = 0
+        while not is_end and total_fetched < max_count:
             comments_res = await self.get_note_comments(note_id, max_id, max_id_type)
             max_id: int = comments_res.get("max_id")
             max_id_type: int = comments_res.get("max_id_type")
             comment_list: List[Dict] = comments_res.get("data", [])
             is_end = max_id == 0
-            if len(result) + len(comment_list) > max_count:
-                comment_list = comment_list[:max_count - len(result)]
+            if total_fetched + len(comment_list) > max_count:
+                comment_list = comment_list[:max_count - total_fetched]
             if callback:  # If callback function exists, execute it
                 await callback(note_id, comment_list)
             await asyncio.sleep(crawl_interval)
             result.extend(comment_list)
-            sub_comment_result = await self.get_comments_all_sub_comments(note_id, comment_list, callback)
-            result.extend(sub_comment_result)
+            total_fetched += len(comment_list)
+            remaining = max_count - total_fetched
+            if remaining > 0:
+                sub_comment_result = await self.get_comments_all_sub_comments(note_id, comment_list, callback, max_count=remaining)
+                result.extend(sub_comment_result)
+                total_fetched += len(sub_comment_result)
         return len(result)
 
     @staticmethod
@@ -232,6 +237,7 @@ class WeiboClient(ProxyRefreshMixin):
         note_id: str,
         comment_list: List[Dict],
         callback: Optional[Callable] = None,
+        max_count: Optional[int] = None,
     ) -> List[Dict]:
         """
         Get all sub-comments of comments
@@ -239,6 +245,7 @@ class WeiboClient(ProxyRefreshMixin):
             note_id:
             comment_list:
             callback:
+            max_count: Maximum number of sub-comments to fetch
 
         Returns:
 
@@ -249,8 +256,14 @@ class WeiboClient(ProxyRefreshMixin):
 
         res_sub_comments = []
         for comment in comment_list:
+            if max_count is not None and len(res_sub_comments) >= max_count:
+                break
             sub_comments = comment.get("comments")
             if sub_comments and isinstance(sub_comments, list):
+                if max_count is not None:
+                    remaining = max_count - len(res_sub_comments)
+                    if len(sub_comments) > remaining:
+                        sub_comments = sub_comments[:remaining]
                 await callback(note_id, sub_comments)
                 res_sub_comments.extend(sub_comments)
         return res_sub_comments
