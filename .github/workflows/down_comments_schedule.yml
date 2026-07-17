@@ -1,0 +1,472 @@
+name: 多平台关键词检索（定时调度版）
+
+# ===========================================================================
+# 调度方案说明
+# ---------------------------------------------------------------------------
+# GitHub Actions 的 schedule cron 仅支持 UTC 且必须写死,无法动态配置时间点。
+# 本脚本采用「每小时整点触发 + 脚本内判断北京时间」的方式实现灵活调度:
+#   1. cron 每小时触发一次(UTC 0 * * * *)
+#   2. check job 判断当前北京时间小时是否在 BEIJING_HOURS 列表中
+#   3. 同时判断当前日期是否超过 END_DATE
+#   4. 任一条件不满足则跳过后续所有 job
+#
+# === 每日评论爬取量计算（建议 ≤ 10000 条/天） ===
+# 公式: 每日总量 = 关键词数 × 平台数 × 视频数 × 评论数 × 每日执行次数
+# 默认值:
+#   关键词数:         2  (腾势z, 折叠方向盘)
+#   平台数:           5  (dy, bili, xhs, wb, tavily)
+#   视频数(max_notes): 10 (每个关键词、每个平台)
+#   评论数(max_comments): 20 (每个视频)
+#   每日执行次数:     4  (6, 12, 18, 24 时间点)
+# 每日总量 = 2 × 5 × 10 × 20 × 4 = 8000 条/天 ✓
+# 调整任意参数时请同步更新计算,确保 ≤ 10000 条/天以规避反爬与时长限制。
+# ===========================================================================
+
+on:
+  schedule:
+    # 每小时整点触发(UTC),实际执行由 check job 内北京时间判断
+    - cron: '0 * * * *'
+  workflow_dispatch:
+    # 无 inputs,所有参数统一在下方 env 块配置
+    # 如需调整参数,直接编辑本文件的 env 块即可
+
+# ===========================================================================
+# 全局配置参数(直接编辑本块即可调整,无需 inputs)
+# ---------------------------------------------------------------------------
+# === 调度参数 ===
+# BEIJING_HOURS : 北京时间执行小时列表(0-23,逗号分隔;0 表示午夜,等价于 24 点)
+# END_DATE      : 调度结束日期(MM-DD,到该日期(含)之后停止)
+# === 业务参数 ===
+# KEYWORDS      : 搜索关键词(英文逗号分隔)
+# TIME_TYPE     : 时间范围(天数),0=不限,7=最近一周,30=最近一个月
+# MAX_NOTES     : 每关键词每平台爬取视频数
+# MAX_COMMENTS  : 单视频评论采集上限
+# MAX_IMAGES    : Tavily 每个搜索结果最多下载的图片数
+# === 平台开关(值为 'true' 或 'false') ===
+# ENABLE_DY/BILI/XHS/WB/TAVILY : 控制各平台是否启用
+# === 媒体下载开关 ===
+# ENABLE_*_VIDEO      : 各平台视频下载(定时版默认全关,省时长/带宽)
+# ENABLE_XHS_WB_IMAGE : 小红书/微博图片下载
+# ENABLE_TAVILY_IMG   : Tavily 图片下载
+# ENABLE_SUB_COMMENTS : 二级评论(默认关,控制评论总量)
+# ===========================================================================
+env:
+  # ============================ 调度参数 ============================
+  BEIJING_HOURS: '6,12,18,0'         # 北京执行时间点(0-23,英文逗号分隔;0 表示午夜,等价于 24 点)
+  END_DATE: '7-20'                    # 调度结束日期(MM-DD 格式,到该日期(含)之后停止调度)
+
+  # ============================ 业务参数 ============================
+  KEYWORDS: '腾势z,折叠方向盘'        # 搜索关键词(英文逗号分隔多个关键词)
+  TIME_TYPE: '10'                   # 时间范围过滤(天数):0=不限,1=最近一天,7=最近一周,30=最近一个月,180=最近半年
+  MAX_NOTES: '10'                     # 每个关键词、每个平台爬取的视频数量上限
+  MAX_COMMENTS: '20'                  # 单个视频评论采集数量上限
+  MAX_IMAGES: '5'                     # Tavily 每个搜索结果最多下载的图片数量
+
+  # ============================ 平台开关(值为 'true' 或 'false') ============================
+  ENABLE_DY: 'true'                   # 抖音平台开关
+  ENABLE_BILI: 'true'                 # 哔哩哔哩平台开关
+  ENABLE_XHS: 'true'                  # 小红书平台开关
+  ENABLE_WB: 'true'                   # 微博平台开关
+  ENABLE_TAVILY: 'true'               # Tavily 聚合搜索引擎开关
+
+  # ============================ 媒体下载开关(值为 'true' 或 'false') ============================
+  ENABLE_DY_VIDEO: 'false'            # 抖音视频下载(定时版默认关闭,省时长/带宽)
+  ENABLE_BILI_VIDEO: 'false'          # B 站视频下载(定时版默认关闭)
+  ENABLE_XHS_VIDEO: 'false'           # 小红书视频下载(定时版默认关闭)
+  ENABLE_XHS_WB_IMAGE: 'true'         # 小红书/微博图片下载
+  ENABLE_TAVILY_IMG: 'true'           # Tavily 图片下载
+  ENABLE_SUB_COMMENTS: 'false'        # 二级评论抓取(默认关闭,控制评论总量)
+
+permissions:
+  contents: write
+
+jobs:
+  # =========================================================================
+  # check job: 判断是否应该执行
+  #   1. 当前北京时间小时是否在 BEIJING_HOURS 列表中
+  #   2. 当前北京日期是否 ≤ END_DATE
+  # 任一不满足则 should_run=false,后续 job 全部跳过
+  # =========================================================================
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      should_run: ${{ steps.check.outputs.should_run }}
+      run_hour: ${{ steps.check.outputs.run_hour }}
+      run_date: ${{ steps.check.outputs.run_date }}
+
+    steps:
+      - name: Check schedule condition
+        id: check
+        run: |
+          # GitHub runner 默认系统时区为 UTC,cron 调度也按 UTC 解析。
+          # 这里通过 TZ 环境变量临时切换到 Asia/Shanghai 获取北京时间,
+          # 所有"几点执行 / 是否过期"的判断均以北京时间为准。
+          # 输出 UTC 与北京时间对比,便于在日志中核对时区转换。
+          echo "Runner 系统时间(UTC):       $(date +'%Y-%m-%d %H:%M:%S %Z')"
+          echo "北京时间(Asia/Shanghai):    $(TZ='Asia/Shanghai' date +'%Y-%m-%d %H:%M:%S %Z')"
+          echo "--------------------------------------------------"
+
+          # 取北京时间的小时和日期
+          BJ_HOUR=$(TZ="Asia/Shanghai" date +'%H')
+          BJ_HOUR_NUM=$((10#$BJ_HOUR))
+          BJ_DATE=$(TZ="Asia/Shanghai" date +'%m-%d')
+          BJ_DATE_NUM=$(TZ="Asia/Shanghai" date +'%m%d')
+
+          HOURS="${BEIJING_HOURS}"
+          END_DATE="${END_DATE}"
+
+          echo "当前北京时间: $BJ_DATE $BJ_HOUR:00"
+          echo "配置执行时间点: $HOURS"
+          echo "结束日期(含): $END_DATE"
+
+          # 日期比较:将 MM-DD 转为 MMDD 数值比较
+          END_DATE_NUM=$(echo "$END_DATE" | tr -d '-')
+
+          if [ "$BJ_DATE_NUM" -gt "$((10#$END_DATE_NUM))" ]; then
+            echo "✗ 已过结束日期 $END_DATE,停止调度"
+            echo "should_run=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # 检查当前小时是否在配置的时间点中
+          SHOULD_RUN=false
+          IFS=',' read -ra HOUR_ARRAY <<< "$HOURS"
+          for h in "${HOUR_ARRAY[@]}"; do
+            h_trim=$(echo "$h" | tr -d ' ')
+            if [ "$BJ_HOUR_NUM" -eq "$((10#$h_trim))" ]; then
+              SHOULD_RUN=true
+              break
+            fi
+          done
+
+          if [ "$SHOULD_RUN" = "true" ]; then
+            echo "✓ 当前时间 $BJ_HOUR:00 在配置执行时间点中,开始执行"
+          else
+            echo "✗ 当前时间 $BJ_HOUR:00 不在配置执行时间点中,跳过执行"
+          fi
+
+          echo "should_run=$SHOULD_RUN" >> "$GITHUB_OUTPUT"
+          echo "run_hour=$BJ_HOUR" >> "$GITHUB_OUTPUT"
+          echo "run_date=$BJ_DATE" >> "$GITHUB_OUTPUT"
+
+  prepare:
+    needs: check
+    if: needs.check.outputs.should_run == 'true'
+    runs-on: ubuntu-latest
+    outputs:
+      platforms_json: ${{ steps.generate-matrix.outputs.platforms_json }}
+      platforms_str: ${{ steps.generate-matrix.outputs.platforms_str }}
+
+    steps:
+      - name: Generate platform matrix
+        id: generate-matrix
+        run: |
+          platforms_str=""
+
+          if [ "${ENABLE_DY}" = "true" ]; then
+            platforms_str="$platforms_str,dy"
+          fi
+          if [ "${ENABLE_BILI}" = "true" ]; then
+            platforms_str="$platforms_str,bili"
+          fi
+          if [ "${ENABLE_XHS}" = "true" ]; then
+            platforms_str="$platforms_str,xhs"
+          fi
+          if [ "${ENABLE_WB}" = "true" ]; then
+            platforms_str="$platforms_str,wb"
+          fi
+          if [ "${ENABLE_TAVILY}" = "true" ]; then
+            platforms_str="$platforms_str,tavily"
+          fi
+
+          platforms_str=$(echo "$platforms_str" | sed 's/^,//')
+
+          if [ -z "$platforms_str" ]; then
+            platforms_json='[]'
+          else
+            platforms_json=$(echo "$platforms_str" | tr ',' '\n' | jq -R -s -c 'split("\n") | map(select(length > 0))')
+          fi
+
+          echo "platforms_json=$platforms_json" >> "$GITHUB_OUTPUT"
+          echo "platforms_str=$platforms_str" >> "$GITHUB_OUTPUT"
+          echo "DEBUG: platforms_str=\"$platforms_str\""
+          echo "DEBUG: platforms_json=\"$platforms_json\""
+      - name: Create release for data transfer
+        run: |
+          # 使用 run_id 作为唯一标识,保证每次定时执行的 release 独立
+          gh release create Comments-${{ github.run_id }} \
+            --title "数据采集中..." \
+            --notes "定时爬虫数据采集中,请稍后..." \
+            --repo ${{ github.repository }} || echo "Release already exists"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  crawl:
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: ${{ fromJSON(needs.prepare.outputs.platforms_json) }}
+
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v4
+    - name: Set up Python 3.11
+      uses: actions/setup-python@v5
+      with:
+        python-version: "3.11"
+    - name: Install dependencies
+      run: |
+        python -m pip install --upgrade pip
+        pip install flake8 pytest
+        pip install tavily-python
+        if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+    - name: Set up Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+    - name: Install Playwright
+      run: |
+        pip install playwright
+        playwright install
+    - name: Run crawler for ${{ matrix.platform }}
+      run: |
+        timeout 19800 python run_crawler.py "${{ matrix.platform }}" "${KEYWORDS}" "${TIME_TYPE}" "${MAX_NOTES}" "${MAX_COMMENTS}" "${ENABLE_SUB_COMMENTS}" "${ENABLE_TAVILY_IMG}" "${MAX_IMAGES}" "${ENABLE_DY_VIDEO}" "${ENABLE_BILI_VIDEO}" "${ENABLE_XHS_VIDEO}" "${ENABLE_XHS_WB_IMAGE}" || echo "⚠️ 平台 ${{ matrix.platform }} 爬虫超时或失败,将尝试打包已采集的数据"
+    - name: Diagnose crawler output
+      if: always()
+      run: |
+        echo "=== 平台 ${{ matrix.platform }} 爬虫输出诊断 ==="
+        echo "数据目录内容:"
+        find data/ -type f 2>/dev/null | head -30 || echo "data目录为空或不存在"
+        echo ""
+        echo "数据目录大小:"
+        du -sh data/ 2>/dev/null || echo "无法计算data目录大小"
+        echo ""
+        echo "当前工作目录:"
+        ls -la
+    - name: Upload platform xlsx as artifact
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: xlsx-${{ matrix.platform }}
+        path: data/xlsx/
+        if-no-files-found: ignore
+    - name: Upload platform data to release
+      if: always()
+      run: |
+        if [ -d "data" ] && [ "$(find data/ -type f 2>/dev/null | head -1)" ]; then
+          PLATFORM="${{ matrix.platform }}"
+          RUN_ID="${{ github.run_id }}"
+          echo "打包 $PLATFORM 数据..."
+          rm -f data-${PLATFORM}.z* data-${PLATFORM}.zip
+          zip -r -UN=UTF8 -s 500m "data-${PLATFORM}.zip" data/
+          for f in data-${PLATFORM}.z*; do
+            [ -f "$f" ] || continue
+            for attempt in 1 2 3; do
+              if gh release upload Comments-${RUN_ID} "$f" --clobber --repo ${{ github.repository }}; then
+                echo "✓ $f 上传成功"
+                break
+              else
+                echo "✗ $f 上传失败 (第 $attempt 次),30秒后重试..."
+                if [ $attempt -lt 3 ]; then sleep 30; else echo "✗ $f 重试3次仍失败"; exit 1; fi
+              fi
+            done
+          done
+        else
+          echo "警告: data 目录为空或不存在,跳过上传"
+        fi
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  merge_and_release:
+    needs: [check, crawl]
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v4
+    - name: Set up Python 3.11
+      uses: actions/setup-python@v5
+      with:
+        python-version: "3.11"
+    - name: Install dependencies
+      run: |
+        python -m pip install --upgrade pip
+        pip install openpyxl
+        if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+    - name: Download platform data from release
+      run: |
+        mkdir -p artifacts release-assets
+        gh release download Comments-${{ github.run_id }} \
+          -D ./release-assets/ \
+          --pattern "data-*.z*" \
+          --repo ${{ github.repository }} || echo "无平台数据可下载"
+        echo "下载的文件:"
+        ls -la release-assets/ 2>/dev/null || echo "release-assets 目录为空"
+        for zipfile in ./release-assets/data-*.zip; do
+          [ -f "$zipfile" ] || continue
+          platform=$(basename "$zipfile" | sed 's/data-//' | sed 's/\.zip//')
+          echo "解压 $platform 数据..."
+          if [ -f "./release-assets/data-${platform}.z01" ]; then
+            zip -s 0 "$zipfile" --out "./release-assets/data-${platform}-full.zip"
+            unzip -o "./release-assets/data-${platform}-full.zip" -d "artifacts/data-${platform}/"
+          else
+            unzip -o "$zipfile" -d "artifacts/data-${platform}/"
+          fi
+        done
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    - name: Diagnose downloaded data
+      run: |
+        echo "=== 解压后的数据目录结构 ==="
+        echo "artifacts 目录内容:"
+        ls -la artifacts/
+        echo ""
+        echo "artifacts 完整目录树:"
+        find artifacts/ -type f | head -50
+        echo ""
+        echo "artifacts 目录大小:"
+        du -sh artifacts/
+    - name: Merge and summarize data
+      run: |
+        python merge_and_summarize.py "${{ needs.prepare.outputs.platforms_str }}" "${KEYWORDS}"
+    - name: Package data files
+      if: always()
+      run: |
+        export LC_ALL=C.UTF-8
+
+        KEYWORDS="${KEYWORDS}"
+        # 关键词清洗:替换分隔符为下划线,用于 release 名
+        SANITIZED_KEYWORDS=$(echo "$KEYWORDS" | tr ',' '_' | tr ' ' '_' | tr '/' '_')
+        # 使用 check job 记录的调度时间点(命中 BEIJING_HOURS 的值),而非真实执行时刻
+        # 这样命名时间固定为 6/12/18/0,不受 cron 触发延迟影响
+        # (check job 通过的条件就是"真实小时 == 配置时间点",所以 run_hour 即为调度时间点)
+        RUN_HOUR="${{ needs.check.outputs.run_hour }}"
+        RUN_DATE_MD="${{ needs.check.outputs.run_date }}"
+        # 调度日期(YYYYMMDD),与 check job 的 run_date 同一天,用于 data zip 命名
+        DATE=$(TZ="Asia/Shanghai" date +'%Y%m%d')
+        # data zip 时间戳: 调度日期_调度时间点(示例: 20260718_06)
+        ZIP_TIME="${DATE}_${RUN_HOUR}"
+
+        # release 名格式: 关键词_月-日_调度时间点
+        # 示例: 腾势z_折叠方向盘_07-18_06
+        echo "RELEASE_NAME=${SANITIZED_KEYWORDS}_${RUN_DATE_MD}_${RUN_HOUR}" >> $GITHUB_ENV
+        echo "SANITIZED_KEYWORDS=${SANITIZED_KEYWORDS}" >> $GITHUB_ENV
+
+        if [ -d "data" ]; then
+          DATA_SIZE=$(du -sb data/ | cut -f1)
+          echo "data目录大小: $DATA_SIZE 字节"
+
+          MAX_SIZE=524288000
+
+          if [ "$DATA_SIZE" -gt "$MAX_SIZE" ]; then
+            echo "data目录超过500MB,将进行分卷压缩"
+            # 分卷包命名: {YYYYMMDD_调度时间点}_{run_id}.z01/.zip
+            zip -r -UN=UTF8 -s 500m "${ZIP_TIME}_${{ github.run_id }}" data/
+            echo "已创建分卷压缩文件"
+
+            ls "${ZIP_TIME}_${{ github.run_id }}".z* > files.txt
+            echo "FILE_LIST=files.txt" >> $GITHUB_ENV
+          else
+            echo "data目录未超过500MB,进行普通压缩"
+            # 普通包命名: {YYYYMMDD_调度时间点}_{run_id}.zip
+            zip -r -UN=UTF8 "${ZIP_TIME}_${{ github.run_id }}.zip" data/
+            echo "${ZIP_TIME}_${{ github.run_id }}.zip" > files.txt
+            echo "FILE_LIST=files.txt" >> $GITHUB_ENV
+          fi
+
+          echo "文件内容:"
+          ls -la "${ZIP_TIME}_${{ github.run_id }}"* 2>/dev/null || ls -la "${ZIP_TIME}_${{ github.run_id }}.zip" 2>/dev/null
+        else
+          echo "警告: data 目录不存在"
+          echo "PART_FILES=" >> $GITHUB_ENV
+          echo "PACKAGE_COUNT=0" >> $GITHUB_ENV
+        fi
+
+    - name: Read markdown content for release
+      id: markdown
+      if: always()
+      run: |
+        export LC_ALL=C.UTF-8
+        export LANG=C.UTF-8
+
+        MARKDOWN_FILE=$(find data -name "视频播放链接_*.md" 2>/dev/null | head -n 1)
+
+        if [ -n "$MARKDOWN_FILE" ] && [ -f "$MARKDOWN_FILE" ]; then
+          echo "找到markdown文件: $MARKDOWN_FILE"
+          CONTENT=$(cat "$MARKDOWN_FILE" | python3 -c 'import sys,json; print(json.dumps(sys.stdin.read()))')
+          echo "MARKDOWN_CONTENT=$CONTENT" >> $GITHUB_OUTPUT
+          echo "HAS_MARKDOWN=true" >> $GITHUB_OUTPUT
+        else
+          echo "未找到markdown文件"
+          echo "HAS_MARKDOWN=false" >> $GITHUB_OUTPUT
+          echo "MARKDOWN_CONTENT=" >> $GITHUB_OUTPUT
+        fi
+
+    - name: Update GitHub Release
+      if: always()
+      uses: softprops/action-gh-release@v2
+      with:
+        tag_name: Comments-${{ github.run_id }}
+        name: ${{ env.RELEASE_NAME }}
+        body: |
+          ### 数据下载
+
+          点击下方附件下载完整数据包。
+
+          ### 视频播放链接汇总
+
+          ${{ steps.markdown.outputs.HAS_MARKDOWN == 'true' && fromJSON(steps.markdown.outputs.MARKDOWN_CONTENT) || '（暂无视频播放链接）' }}
+
+          ### 数据内容
+          - 各平台视频元数据
+          - 视频评论数据
+          - 创作者信息
+          - 视频播放链接汇总（Markdown格式）
+
+          ### 调度信息
+          - 关键词: ${{ env.KEYWORDS }}
+          - 执行时间(北京): ${{ needs.check.outputs.run_date }} ${{ needs.check.outputs.run_hour }}:00
+          - 视频数/平台/关键词: ${{ env.MAX_NOTES }}
+          - 评论数/视频: ${{ env.MAX_COMMENTS }}
+        draft: false
+        prerelease: false
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    - name: Upload comments files as release assets
+      if: always()
+      run: |
+        files=(${{ github.workspace }}/*_${{ github.run_id }}.z*)
+        for file in "${files[@]}"; do
+          filename=$(basename "$file")
+          echo "上传: $filename"
+
+          for attempt in 1 2 3; do
+            if gh release upload Comments-${{ github.run_id }} "$file" --clobber; then
+              echo "✓ $filename 上传成功"
+              break
+            else
+              echo "✗ $filename 上传失败 (第 $attempt 次),30秒后重试..."
+              if [ $attempt -lt 3 ]; then
+                sleep 30
+              else
+                echo "✗ $filename 重试 3 次仍失败,终止"
+                exit 1
+              fi
+            fi
+          done
+        done
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    - name: Delete per-platform assets from release
+      run: |
+        echo "删除各平台独立数据包..."
+        gh release view Comments-${{ github.run_id }} --json assets --jq '.assets[].name' | \
+          grep '^data-.*\.z' | \
+          while read asset; do
+            echo "删除: $asset"
+            gh release delete-asset Comments-${{ github.run_id }} "$asset" --yes
+          done
+        echo "清理完成"
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
