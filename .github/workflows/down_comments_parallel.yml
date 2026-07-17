@@ -1,0 +1,267 @@
+name: 多平台关键词检索（并行版）
+
+on:
+  workflow_dispatch:
+    inputs:
+      enable_dy:
+        description: '抖音平台'
+        required: true
+        type: boolean
+        default: true
+      enable_bili:
+        description: '哔哩哔哩平台'
+        required: true
+        type: boolean
+        default: true
+      enable_tavily:
+        description: 'Tavily聚合引擎'
+        required: true
+        type: boolean
+        default: true
+      keywords:
+        description: '请填写搜索关键词（英文逗号分隔多个关键词）'
+        required: true
+        default: '比亚迪'
+      time_type:
+        description: '输入时间范围（天数），0表示不限，例如：0=全部时间，1=最近一天，7=最近一周，30=最近一个月，180=最近半年'
+        required: true
+        type: number
+        default: 0
+      max_notes:
+        description: '爬取视频数量（每个关键词、每个平台）'
+        required: true
+        type: number
+        default: 15
+      max_comments:
+        description: '单视频评论采集上限'
+        required: true
+        type: number
+        default: 8000
+      enable_sub_comments:
+        description: '是否启用二级评论'
+        required: true
+        type: boolean
+        default: true
+      enable_tavily_img:
+        description: 'Tavily图片下载'
+        required: true
+        type: boolean
+        default: true
+      enable_video_download:
+        description: '是否下载视频（抖音、B站统一控制）'
+        required: true
+        type: boolean
+        default: true
+      max_images_per_result:
+        description: '每个搜索结果最多下载的图片数'
+        required: true
+        type: number
+        default: 5
+
+permissions:
+  contents: write
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      platforms_json: ${{ steps.generate-matrix.outputs.platforms_json }}
+      platforms_str: ${{ steps.generate-matrix.outputs.platforms_str }}
+    
+    steps:
+      - name: Generate platform matrix
+        id: generate-matrix
+        run: |
+          platforms=()
+          
+          if [ "${{ github.event.inputs.enable_dy }}" = "true" ]; then
+            platforms+=("dy")
+          fi
+          if [ "${{ github.event.inputs.enable_bili }}" = "true" ]; then
+            platforms+=("bili")
+          fi
+          if [ "${{ github.event.inputs.enable_tavily }}" = "true" ]; then
+            platforms+=("tavily")
+          fi
+          
+          if [ ${#platforms[@]} -eq 0 ]; then
+            platforms_json='[]'
+            platforms_str=''
+          else
+            platforms_json=$(printf '%s\n' "${platforms[@]}" | jq -R -s -c 'split("\n") | map(select(length > 0))')
+            platforms_str=$(IFS=','; echo "${platforms[*]}")
+          fi
+          
+          echo "platforms_json=$platforms_json" >> "$GITHUB_OUTPUT"
+          echo "platforms_str=$platforms_str" >> "$GITHUB_OUTPUT"
+
+  crawl:
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: ${{ fromJSON(needs.prepare.outputs.platforms_json) }}
+    
+    runs-on: ubuntu-latest
+    
+    steps:
+    - uses: actions/checkout@v4
+    - name: Set up Python 3.11
+      uses: actions/setup-python@v3
+      with:
+        python-version: "3.11"
+    - name: Install dependencies
+      run: |
+        python -m pip install --upgrade pip
+        pip install flake8 pytest
+        pip install tavily-python
+        if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+    - name: Set up Node.js
+      uses: actions/setup-node@v3
+      with:
+        node-version: '20.11.0'
+    - name: Install Playwright
+      run: |
+        pip install playwright
+        playwright install
+    - name: Run crawler for ${{ matrix.platform }}
+      run: |
+        timeout 19800 python run_crawler.py "${{ matrix.platform }}" "${{ github.event.inputs.keywords }}" "${{ github.event.inputs.time_type }}" "${{ github.event.inputs.max_notes }}" "${{ github.event.inputs.max_comments }}" "${{ github.event.inputs.enable_sub_comments }}" "${{ github.event.inputs.enable_tavily_img }}" "${{ github.event.inputs.max_images_per_result }}" "${{ github.event.inputs.enable_video_download }}" || echo "⚠️ 平台 ${{ matrix.platform }} 爬虫超时或失败，将尝试打包已采集的数据"
+    - name: Upload platform data
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: data-${{ matrix.platform }}
+        path: data/
+
+  merge_and_release:
+    needs: crawl
+    runs-on: ubuntu-latest
+    
+    steps:
+    - uses: actions/checkout@v4
+    - name: Set up Python 3.11
+      uses: actions/setup-python@v3
+      with:
+        python-version: "3.11"
+    - name: Install dependencies
+      run: |
+        python -m pip install --upgrade pip
+        pip install openpyxl
+        if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+    - name: Download all artifacts
+      uses: actions/download-artifact@v4
+      with:
+        path: artifacts/
+    - name: Merge and summarize data
+      run: |
+        python merge_and_summarize.py "${{ needs.prepare.outputs.platforms_str }}" "${{ github.event.inputs.keywords }}"
+    - name: Package data files
+      if: always()
+      run: |
+        export LC_ALL=C.UTF-8
+        
+        KEYWORDS="${{ github.event.inputs.keywords }}"
+        SANITIZED_KEYWORDS=$(echo "$KEYWORDS" | tr ',' '_' | tr ' ' '_' | tr '/' '_')
+        DATE="$(TZ="Asia/Shanghai" date +'%Y%m%d')"
+        
+        echo "RELEASE_NAME=${KEYWORDS}_${DATE}" >> $GITHUB_ENV
+        echo "SANITIZED_KEYWORDS=${SANITIZED_KEYWORDS}" >> $GITHUB_ENV
+        
+        if [ -d "data" ]; then
+          DATA_SIZE=$(du -sb data/ | cut -f1)
+          echo "data目录大小: $DATA_SIZE 字节"
+          
+          MAX_SIZE=524288000
+          
+          if [ "$DATA_SIZE" -gt "$MAX_SIZE" ]; then
+            echo "data目录超过500MB，将进行分卷压缩"
+            zip -r -UN=UTF8 -s 500m "${DATE}_${{ github.run_id }}" data/
+            echo "已创建分卷压缩文件"
+            
+            ls "${DATE}_${{ github.run_id }}".z* > files.txt
+            echo "FILE_LIST=files.txt" >> $GITHUB_ENV
+          else
+            echo "data目录未超过500MB，进行普通压缩"
+            zip -r -UN=UTF8 "${DATE}_${{ github.run_id }}.zip" data/
+            echo "${DATE}_${{ github.run_id }}.zip" > files.txt
+            echo "FILE_LIST=files.txt" >> $GITHUB_ENV
+          fi
+          
+          echo "文件内容:"
+          ls -la "${DATE}_${{ github.run_id }}"* 2>/dev/null || ls -la "${DATE}_${{ github.run_id }}.zip" 2>/dev/null
+        else
+          echo "警告: data 目录不存在"
+          echo "PART_FILES=" >> $GITHUB_ENV
+          echo "PACKAGE_COUNT=0" >> $GITHUB_ENV
+        fi
+
+    - name: Read markdown content for release
+      id: markdown
+      if: always()
+      run: |
+        export LC_ALL=C.UTF-8
+        export LANG=C.UTF-8
+        
+        MARKDOWN_FILE=$(find data -name "视频播放链接_*.md" 2>/dev/null | head -n 1)
+        
+        if [ -n "$MARKDOWN_FILE" ] && [ -f "$MARKDOWN_FILE" ]; then
+          echo "找到markdown文件: $MARKDOWN_FILE"
+          CONTENT=$(cat "$MARKDOWN_FILE" | python3 -c 'import sys,json; print(json.dumps(sys.stdin.read()))')
+          echo "MARKDOWN_CONTENT=$CONTENT" >> $GITHUB_OUTPUT
+          echo "HAS_MARKDOWN=true" >> $GITHUB_OUTPUT
+        else
+          echo "未找到markdown文件"
+          echo "HAS_MARKDOWN=false" >> $GITHUB_OUTPUT
+          echo "MARKDOWN_CONTENT=" >> $GITHUB_OUTPUT
+        fi
+
+    - name: Create GitHub Release
+      if: always()
+      uses: softprops/action-gh-release@master
+      with:
+        tag_name: Comments-${{ github.run_id }}
+        name: ${{ env.RELEASE_NAME }}
+        body: |
+          ### 数据下载
+          
+          点击下方附件下载完整数据包。
+          
+          ### 视频播放链接汇总
+          
+          ${{ steps.markdown.outputs.HAS_MARKDOWN == 'true' && fromJSON(steps.markdown.outputs.MARKDOWN_CONTENT) || '（暂无视频播放链接）' }}
+          
+          ### 数据内容
+          - 各平台视频元数据
+          - 视频评论数据
+          - 创作者信息
+          - 视频播放链接汇总（Markdown格式）
+        draft: false
+        prerelease: false
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    - name: Upload comments files as release assets
+      if: always()
+      run: |
+        files=(${{ github.workspace }}/*_${{ github.run_id }}.z*)
+        for file in "${files[@]}"; do
+          filename=$(basename "$file")
+          echo "上传: $filename"
+          
+          for attempt in 1 2 3; do
+            if gh release upload Comments-${{ github.run_id }} "$file" --clobber; then
+              echo "✓ $filename 上传成功"
+              break
+            else
+              echo "✗ $filename 上传失败 (第 $attempt 次)，30秒后重试..."
+              if [ $attempt -lt 3 ]; then
+                sleep 30
+              else
+                echo "✗ $filename 重试 3 次仍失败，终止"
+                exit 1
+              fi
+            fi
+          done
+        done
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -114,6 +114,10 @@ jobs:
         MAX_IMAGES_PER_RESULT="${{ github.event.inputs.max_images_per_result }}"
         # 设置5.5小时超时（19800秒），留30分钟给打包上传，避免触发job的6小时硬限制
         timeout 19800 python run_crawler.py "$PLATFORMS" "$KEYWORDS" "$TIME_TYPE" "$MAX_NOTES" "$MAX_COMMENTS" "$ENABLE_SUB_COMMENTS" "$ENABLE_TAVILY_IMG" "$MAX_IMAGES_PER_RESULT" "$ENABLE_VIDEO_DOWNLOAD" || echo "⚠️ 爬虫超时或失败，将尝试打包已采集的数据"
+    - name: Generate summary files
+      if: always()
+      run: |
+        python merge_and_summarize.py "$PLATFORMS" "$KEYWORDS"
     - name: Package data files
       if: always()  # 爬虫失败也尝试打包已采集的数据
       run: |

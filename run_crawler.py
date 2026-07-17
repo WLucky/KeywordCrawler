@@ -895,12 +895,6 @@ def main():
             print(f'将继续执行下一个平台...')
             print('')
 
-    # 生成视频播放链接markdown文件
-    generate_video_play_markdown(platforms, keywords)
-
-    # 生成配置文件
-    generate_config_json()
-
 
 if __name__ == '__main__':
     main()
