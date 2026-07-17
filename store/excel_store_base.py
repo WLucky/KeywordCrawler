@@ -61,6 +61,44 @@ class ExcelStoreBase(AbstractStore):
     _instances: Dict[str, "ExcelStoreBase"] = {}
     _lock = threading.Lock()
 
+    # Column name mapping for cross-platform consistency
+    # Maps platform-specific field names to unified names for algorithm processing
+    CONTENT_COLUMN_MAPPING = {
+        'note_id': 'video_id',
+        'aweme_id': 'video_id',
+        'content_id': 'video_id',
+        'video_id': 'video_id',
+        'note_url': 'video_url',
+        'aweme_url': 'video_url',
+        'share_url': 'video_url',
+        'content_url': 'video_url',
+        'desc': 'description',
+        'text': 'description',
+        'video_url': 'video_url',
+        'play_url': 'video_url',
+        'download_url': 'video_download_url',
+        'video_download_url': 'video_download_url',
+    }
+
+    COMMENT_COLUMN_MAPPING = {
+        'note_id': 'video_id',
+        'aweme_id': 'video_id',
+        'content_id': 'video_id',
+        'video_id': 'video_id',
+        'comment_id': 'comment_id',
+        'parent_comment_id': 'parent_comment_id',
+        'content': 'content',
+        'text': 'content',
+        'like_count': 'like_count',
+        'comment_like_count': 'like_count',
+        'sub_comment_count': 'sub_comment_count',
+        'create_time': 'create_time',
+        'user_id': 'user_id',
+        'nickname': 'nickname',
+        'avatar': 'avatar',
+        'ip_location': 'ip_location',
+    }
+
     @classmethod
     def get_instance(cls, platform: str, crawler_type: str) -> "ExcelStoreBase":
         """
@@ -242,20 +280,39 @@ class ExcelStoreBase(AbstractStore):
         Args:
             content_item: Content data dictionary
         """
-        # Define headers (customize based on platform)
-        headers = list(content_item.keys())
+        mapped_item = self._map_columns(content_item, self.CONTENT_COLUMN_MAPPING)
 
-        # Write headers if first time
+        headers = list(mapped_item.keys())
+
         if not self.contents_headers_written:
             self._write_headers(self.contents_sheet, headers)
             self.contents_headers_written = True
 
-        # Write data row
-        self._write_row(self.contents_sheet, content_item, headers)
+        self._write_row(self.contents_sheet, mapped_item, headers)
 
-        # Get ID from various possible field names
-        content_id = content_item.get('note_id') or content_item.get('aweme_id') or content_item.get('video_id') or content_item.get('content_id') or 'N/A'
+        content_id = mapped_item.get('video_id') or content_item.get('note_id') or content_item.get('aweme_id') or content_item.get('content_id') or 'N/A'
         utils.logger.info(f"[ExcelStoreBase] Stored content to Excel: {content_id}")
+
+    def _map_columns(self, item: Dict, mapping: Dict) -> Dict:
+        """
+        Map platform-specific column names to unified names for algorithm processing
+
+        Args:
+            item: Original data dictionary
+            mapping: Column name mapping dictionary
+
+        Returns:
+            Mapped data dictionary with unified column names
+        """
+        mapped = {}
+        for key, value in item.items():
+            new_key = mapping.get(key, key)
+            if new_key in mapped:
+                if not mapped[new_key]:
+                    mapped[new_key] = value
+            else:
+                mapped[new_key] = value
+        return mapped
 
     async def store_comment(self, comment_item: Dict):
         """
@@ -264,16 +321,15 @@ class ExcelStoreBase(AbstractStore):
         Args:
             comment_item: Comment data dictionary
         """
-        # Define headers
-        headers = list(comment_item.keys())
+        mapped_item = self._map_columns(comment_item, self.COMMENT_COLUMN_MAPPING)
 
-        # Write headers if first time
+        headers = list(mapped_item.keys())
+
         if not self.comments_headers_written:
             self._write_headers(self.comments_sheet, headers)
             self.comments_headers_written = True
 
-        # Write data row
-        self._write_row(self.comments_sheet, comment_item, headers)
+        self._write_row(self.comments_sheet, mapped_item, headers)
 
     async def store_creator(self, creator: Dict):
         """

@@ -13,6 +13,16 @@ on:
         required: true
         type: boolean
         default: true
+      enable_xhs:
+        description: '小红书平台'
+        required: true
+        type: boolean
+        default: false
+      enable_wb:
+        description: '微博平台'
+        required: true
+        type: boolean
+        default: false
       enable_tavily:
         description: 'Tavily聚合引擎'
         required: true
@@ -72,28 +82,36 @@ jobs:
       - name: Generate platform matrix
         id: generate-matrix
         run: |
-          platforms=()
+          platforms_str=""
           
           if [ "${{ github.event.inputs.enable_dy }}" = "true" ]; then
-            platforms+=("dy")
+            platforms_str="$platforms_str,dy"
           fi
           if [ "${{ github.event.inputs.enable_bili }}" = "true" ]; then
-            platforms+=("bili")
+            platforms_str="$platforms_str,bili"
+          fi
+          if [ "${{ github.event.inputs.enable_xhs }}" = "true" ]; then
+            platforms_str="$platforms_str,xhs"
+          fi
+          if [ "${{ github.event.inputs.enable_wb }}" = "true" ]; then
+            platforms_str="$platforms_str,wb"
           fi
           if [ "${{ github.event.inputs.enable_tavily }}" = "true" ]; then
-            platforms+=("tavily")
+            platforms_str="$platforms_str,tavily"
           fi
           
-          if [ ${#platforms[@]} -eq 0 ]; then
+          platforms_str=$(echo "$platforms_str" | sed 's/^,//')
+          
+          if [ -z "$platforms_str" ]; then
             platforms_json='[]'
-            platforms_str=''
           else
-            platforms_json=$(printf '%s\n' "${platforms[@]}" | jq -R -s -c 'split("\n") | map(select(length > 0))')
-            platforms_str=$(IFS=','; echo "${platforms[*]}")
+            platforms_json=$(echo "$platforms_str" | tr ',' '\n' | jq -R -s -c 'split("\n") | map(select(length > 0))')
           fi
           
           echo "platforms_json=$platforms_json" >> "$GITHUB_OUTPUT"
           echo "platforms_str=$platforms_str" >> "$GITHUB_OUTPUT"
+          echo "DEBUG: platforms_str=\"$platforms_str\""
+          echo "DEBUG: platforms_json=\"$platforms_json\""
 
   crawl:
     needs: prepare
@@ -107,7 +125,7 @@ jobs:
     steps:
     - uses: actions/checkout@v4
     - name: Set up Python 3.11
-      uses: actions/setup-python@v3
+      uses: actions/setup-python@v5
       with:
         python-version: "3.11"
     - name: Install dependencies
@@ -117,9 +135,9 @@ jobs:
         pip install tavily-python
         if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
     - name: Set up Node.js
-      uses: actions/setup-node@v3
+      uses: actions/setup-node@v4
       with:
-        node-version: '20.11.0'
+        node-version: '22'
     - name: Install Playwright
       run: |
         pip install playwright
@@ -127,6 +145,18 @@ jobs:
     - name: Run crawler for ${{ matrix.platform }}
       run: |
         timeout 19800 python run_crawler.py "${{ matrix.platform }}" "${{ github.event.inputs.keywords }}" "${{ github.event.inputs.time_type }}" "${{ github.event.inputs.max_notes }}" "${{ github.event.inputs.max_comments }}" "${{ github.event.inputs.enable_sub_comments }}" "${{ github.event.inputs.enable_tavily_img }}" "${{ github.event.inputs.max_images_per_result }}" "${{ github.event.inputs.enable_video_download }}" || echo "⚠️ 平台 ${{ matrix.platform }} 爬虫超时或失败，将尝试打包已采集的数据"
+    - name: Diagnose crawler output
+      if: always()
+      run: |
+        echo "=== 平台 ${{ matrix.platform }} 爬虫输出诊断 ==="
+        echo "数据目录内容:"
+        find data/ -type f 2>/dev/null | head -30 || echo "data目录为空或不存在"
+        echo ""
+        echo "数据目录大小:"
+        du -sh data/ 2>/dev/null || echo "无法计算data目录大小"
+        echo ""
+        echo "当前工作目录:"
+        ls -la
     - name: Upload platform data
       if: always()
       uses: actions/upload-artifact@v4
@@ -141,7 +171,7 @@ jobs:
     steps:
     - uses: actions/checkout@v4
     - name: Set up Python 3.11
-      uses: actions/setup-python@v3
+      uses: actions/setup-python@v5
       with:
         python-version: "3.11"
     - name: Install dependencies
@@ -153,6 +183,17 @@ jobs:
       uses: actions/download-artifact@v4
       with:
         path: artifacts/
+    - name: Diagnose downloaded artifacts
+      run: |
+        echo "=== 下载的 Artifacts 目录结构 ==="
+        echo "Artifacts 目录内容:"
+        ls -la artifacts/
+        echo ""
+        echo "Artifacts 完整目录树:"
+        find artifacts/ -type f | head -50
+        echo ""
+        echo "Artifacts 目录大小:"
+        du -sh artifacts/
     - name: Merge and summarize data
       run: |
         python merge_and_summarize.py "${{ needs.prepare.outputs.platforms_str }}" "${{ github.event.inputs.keywords }}"
@@ -218,7 +259,7 @@ jobs:
 
     - name: Create GitHub Release
       if: always()
-      uses: softprops/action-gh-release@master
+      uses: softprops/action-gh-release@v2
       with:
         tag_name: Comments-${{ github.run_id }}
         name: ${{ env.RELEASE_NAME }}

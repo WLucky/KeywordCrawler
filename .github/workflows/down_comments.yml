@@ -16,6 +16,16 @@ on:
         required: true
         type: boolean
         default: true
+      enable_xhs:
+        description: '小红书平台'
+        required: true
+        type: boolean
+        default: false
+      enable_wb:
+        description: '微博平台'
+        required: true
+        type: boolean
+        default: false
       enable_tavily:
         description: 'Tavily聚合引擎'
         required: true
@@ -72,7 +82,7 @@ jobs:
     steps:
     - uses: actions/checkout@v4
     - name: Set up Python 3.11
-      uses: actions/setup-python@v3
+      uses: actions/setup-python@v5
       with:
         python-version: "3.11"
     - name: Install dependencies
@@ -82,16 +92,15 @@ jobs:
         pip install tavily-python
         if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
     - name: Set up Node.js
-      uses: actions/setup-node@v3
+      uses: actions/setup-node@v4
       with:
-        node-version: '20.11.0'
+        node-version: '22'
     - name: Install Playwright
       run: |
         pip install playwright
         playwright install
     - name: Update config and run crawler for each platform
       run: |
-        # Build platforms string based on boolean inputs
         PLATFORMS=""
         if [ "${{ github.event.inputs.enable_dy }}" = "true" ]; then
           PLATFORMS="${PLATFORMS},dy"
@@ -99,10 +108,15 @@ jobs:
         if [ "${{ github.event.inputs.enable_bili }}" = "true" ]; then
           PLATFORMS="${PLATFORMS},bili"
         fi
+        if [ "${{ github.event.inputs.enable_xhs }}" = "true" ]; then
+          PLATFORMS="${PLATFORMS},xhs"
+        fi
+        if [ "${{ github.event.inputs.enable_wb }}" = "true" ]; then
+          PLATFORMS="${PLATFORMS},wb"
+        fi
         if [ "${{ github.event.inputs.enable_tavily }}" = "true" ]; then
           PLATFORMS="${PLATFORMS},tavily"
         fi
-        # Remove leading comma if any
         PLATFORMS=$(echo "$PLATFORMS" | sed 's/^,//')
         KEYWORDS="${{ github.event.inputs.keywords }}"
         TIME_TYPE="${{ github.event.inputs.time_type }}"
@@ -112,12 +126,27 @@ jobs:
         ENABLE_TAVILY_IMG="${{ github.event.inputs.enable_tavily_img }}"
         ENABLE_VIDEO_DOWNLOAD="${{ github.event.inputs.enable_video_download }}"
         MAX_IMAGES_PER_RESULT="${{ github.event.inputs.max_images_per_result }}"
-        # 设置5.5小时超时（19800秒），留30分钟给打包上传，避免触发job的6小时硬限制
+        
+        echo "PLATFORMS=$PLATFORMS" >> $GITHUB_ENV
+        echo "KEYWORDS=$KEYWORDS" >> $GITHUB_ENV
+        
         timeout 19800 python run_crawler.py "$PLATFORMS" "$KEYWORDS" "$TIME_TYPE" "$MAX_NOTES" "$MAX_COMMENTS" "$ENABLE_SUB_COMMENTS" "$ENABLE_TAVILY_IMG" "$MAX_IMAGES_PER_RESULT" "$ENABLE_VIDEO_DOWNLOAD" || echo "⚠️ 爬虫超时或失败，将尝试打包已采集的数据"
+    - name: Diagnose crawler output
+      if: always()
+      run: |
+        echo "=== 爬虫输出诊断 ==="
+        echo "数据目录内容:"
+        find data/ -type f 2>/dev/null | head -30 || echo "data目录为空或不存在"
+        echo ""
+        echo "数据目录大小:"
+        du -sh data/ 2>/dev/null || echo "无法计算data目录大小"
+        echo ""
+        echo "当前工作目录:"
+        ls -la
     - name: Generate summary files
       if: always()
       run: |
-        python merge_and_summarize.py "$PLATFORMS" "$KEYWORDS"
+        python merge_and_summarize.py "${{ env.PLATFORMS }}" "${{ env.KEYWORDS }}"
     - name: Package data files
       if: always()  # 爬虫失败也尝试打包已采集的数据
       run: |
@@ -194,7 +223,7 @@ jobs:
 
     - name: Create GitHub Release
       if: always()  # 爬虫失败也创建release
-      uses: softprops/action-gh-release@master
+      uses: softprops/action-gh-release@v2
       with:
         tag_name: Comments-${{ github.run_id }}
         name: ${{ env.RELEASE_NAME }}

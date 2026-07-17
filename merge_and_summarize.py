@@ -18,6 +18,9 @@ def merge_image_configs(artifacts_dir):
     
     for platform_dir in artifacts_dir.glob('data-*'):
         image_config_path = platform_dir / 'data' / 'images' / 'image_config.json'
+        if not image_config_path.exists():
+            image_config_path = platform_dir / 'images' / 'image_config.json'
+        
         if image_config_path.exists():
             try:
                 with open(image_config_path, 'r', encoding='utf-8') as f:
@@ -55,9 +58,14 @@ def merge_data_directories(artifacts_dir):
     for platform_dir in artifacts_dir.glob('data-*'):
         source_data = platform_dir / 'data'
         if not source_data.exists():
+            source_data = platform_dir
+        
+        if not source_data.exists():
+            print(f"警告: {platform_dir.name} 的数据目录不存在，跳过")
             continue
         
         print(f"合并 {platform_dir.name} 的数据...")
+        print(f"数据源路径: {source_data}")
         
         for item in source_data.rglob('*'):
             if item.is_file():
@@ -73,6 +81,26 @@ def merge_data_directories(artifacts_dir):
                 except Exception as e:
                     print(f"复制文件失败 {item} -> {dest_path}: {str(e)}")
 
+def detect_platforms_from_artifacts(artifacts_dir):
+    """
+    从 artifacts 目录中自动检测实际爬取的平台
+    
+    Args:
+        artifacts_dir: artifacts 目录路径
+    
+    Returns:
+        检测到的平台列表
+    """
+    detected_platforms = []
+    
+    if artifacts_dir.exists():
+        for platform_dir in artifacts_dir.glob('data-*'):
+            platform_name = platform_dir.name.replace('data-', '')
+            if platform_name:
+                detected_platforms.append(platform_name)
+    
+    return detected_platforms
+
 def main():
     """主函数"""
     if len(sys.argv) < 3:
@@ -85,10 +113,15 @@ def main():
     
     platforms = [p.strip() for p in platforms_str.split(',') if p.strip()]
     
+    artifacts_dir = Path('artifacts')
+    
+    if not platforms:
+        print("平台列表为空，尝试从 artifacts 目录自动检测...")
+        platforms = detect_platforms_from_artifacts(artifacts_dir)
+        print(f"自动检测到平台: {platforms}")
+    
     print(f"合并平台: {platforms}")
     print(f"关键词: {keywords}")
-    
-    artifacts_dir = Path('artifacts')
     
     merge_data_directories(artifacts_dir)
     

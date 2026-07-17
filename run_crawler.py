@@ -207,6 +207,76 @@ def update_config(platform, keywords, time_type=0, max_notes=15, max_comments=10
             print(f'提示: Tavily将通过时间戳过滤实现{time_type}天的时间范围控制')
         print(f'已更新Tavily图片下载为: {enable_tavily_img}')
         print(f'已更新Tavily最大图片数量为: {max_images_per_result}')
+    elif platform == 'xhs':
+        xhs_config_file = 'config/xhs_config.py'
+        with open(xhs_config_file, 'r', encoding='utf-8') as f:
+            xhs_content = f.read()
+
+        # 将任意天数适配到小红书支持的排序方式
+        # 小红书搜索排序: popularity_descending(最热), time_descending(最新), general(综合)
+        if time_type == 0:
+            xhs_sort_type = "popularity_descending"
+        else:
+            xhs_sort_type = "time_descending"
+
+        # 更新SORT_TYPE
+        xhs_content = re.sub(r'SORT_TYPE = ["\'][^"\']*["\']', f'SORT_TYPE = "{xhs_sort_type}"', xhs_content)
+
+        # 更新base_config中的TARGET_TIME_RANGE_DAYS（用于时间戳过滤）
+        with open(config_file, 'r', encoding='utf-8') as f:
+            content = f.read()
+        content = re.sub(r'TARGET_TIME_RANGE_DAYS = \d+', f'TARGET_TIME_RANGE_DAYS = {time_type}', content)
+        with open(config_file, 'w', encoding='utf-8') as f:
+            f.write(content)
+
+        with open(xhs_config_file, 'w', encoding='utf-8') as f:
+            f.write(xhs_content)
+
+        # 更新媒体下载配置（小红书只有图片，没有视频）
+        with open(config_file, 'r', encoding='utf-8') as f:
+            content = f.read()
+        content = re.sub(r'ENABLE_GET_MEIDAS = \w+', f'ENABLE_GET_MEIDAS = {enable_video_download}', content)
+        with open(config_file, 'w', encoding='utf-8') as f:
+            f.write(content)
+
+        print(f'已更新小红书排序类型为: {xhs_sort_type}')
+        print(f'已更新小红书时间范围过滤为: {time_type}天')
+        print(f'已更新小红书图片下载为: {enable_video_download}')
+    elif platform == 'wb':
+        wb_config_file = 'config/weibo_config.py'
+        with open(wb_config_file, 'r', encoding='utf-8') as f:
+            wb_content = f.read()
+
+        # 将任意天数适配到微博支持的搜索类型
+        # 微博搜索类型: default(综合), real_time(实时), popular(热门), video(视频)
+        if time_type == 0:
+            wb_search_type = "default"
+        else:
+            wb_search_type = "real_time"
+
+        # 更新WEIBO_SEARCH_TYPE
+        wb_content = re.sub(r'WEIBO_SEARCH_TYPE = ["\'][^"\']*["\']', f'WEIBO_SEARCH_TYPE = "{wb_search_type}"', wb_content)
+
+        # 更新base_config中的TARGET_TIME_RANGE_DAYS（用于时间戳过滤）
+        with open(config_file, 'r', encoding='utf-8') as f:
+            content = f.read()
+        content = re.sub(r'TARGET_TIME_RANGE_DAYS = \d+', f'TARGET_TIME_RANGE_DAYS = {time_type}', content)
+        with open(config_file, 'w', encoding='utf-8') as f:
+            f.write(content)
+
+        with open(wb_config_file, 'w', encoding='utf-8') as f:
+            f.write(wb_content)
+
+        # 更新媒体下载配置（微博只有图片，没有视频）
+        with open(config_file, 'r', encoding='utf-8') as f:
+            content = f.read()
+        content = re.sub(r'ENABLE_GET_MEIDAS = \w+', f'ENABLE_GET_MEIDAS = {enable_video_download}', content)
+        with open(config_file, 'w', encoding='utf-8') as f:
+            f.write(content)
+
+        print(f'已更新微博搜索类型为: {wb_search_type}')
+        print(f'已更新微博时间范围过滤为: {time_type}天')
+        print(f'已更新微博图片下载为: {enable_video_download}')
 
     print(f'已更新PLATFORM为: {platform}')
     print(f'已更新KEYWORDS为: {keywords}')
@@ -660,13 +730,20 @@ def extract_video_links(item, video_links, platform):
         'aweme_id',
         'video_id',
         'note_id',
-        'content_id'
+        'content_id',
+        'text'
     ]
 
     for field in title_fields:
         if field in item and item[field]:
-            title = str(item[field])
-            break
+            if isinstance(item[field], dict):
+                text = item[field].get('text', '')
+                if text:
+                    title = str(text)[:100]
+                    break
+            else:
+                title = str(item[field])
+                break
 
     download_url_fields = [
         'video_download_url',
@@ -684,7 +761,9 @@ def extract_video_links(item, video_links, platform):
         'aweme_url',
         'share_url',
         'note_url',
-        'content_url'
+        'content_url',
+        'mblog_url',
+        'original_url'
     ]
 
     for field in original_url_fields:
@@ -694,7 +773,7 @@ def extract_video_links(item, video_links, platform):
 
     if original_url or download_url:
         if not title:
-            title = f"{get_platform_name(platform)}视频"
+            title = f"{get_platform_name(platform)}内容"
         video_links.append((title, original_url, download_url))
 
 
@@ -746,6 +825,14 @@ def generate_config_json():
             'xlsx_sheets': ["content", "comments"],
             'video_naming_pattern': "bili_{video_id}.mp4"
         },
+        'xhs': {
+            'xlsx_sheets': ["content", "comments"],
+            'image_storage_path': "data/images"
+        },
+        'wb': {
+            'xlsx_sheets': ["content", "comments"],
+            'image_storage_path': "data/images"
+        },
         'tavily': {
             'xlsx_sheets': ["content"],
             'image_storage_path': "data/images"
@@ -768,6 +855,14 @@ def generate_config_json():
                 if 'bili' not in platforms_data:
                     platforms_data['bili'] = {'xlsx': [], 'video_files': []}
                 platforms_data['bili']['xlsx'].append(filename)
+            elif filename.startswith('xiaohongshu') or filename.startswith('xhs'):
+                if 'xhs' not in platforms_data:
+                    platforms_data['xhs'] = {'xlsx': [], 'image_files': []}
+                platforms_data['xhs']['xlsx'].append(filename)
+            elif filename.startswith('weibo') or filename.startswith('wb'):
+                if 'wb' not in platforms_data:
+                    platforms_data['wb'] = {'xlsx': [], 'image_files': []}
+                platforms_data['wb']['xlsx'].append(filename)
             elif filename.startswith('tavily'):
                 if 'tavily' not in platforms_data:
                     platforms_data['tavily'] = {'xlsx': [], 'image_files': []}

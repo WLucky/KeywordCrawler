@@ -140,8 +140,9 @@ class WeiboCrawler(AbstractCrawler):
         """
         utils.logger.info("[WeiboCrawler.search] Begin search weibo keywords")
         weibo_limit_count = 10  # weibo limit page fixed value
-        if config.CRAWLER_MAX_NOTES_COUNT < weibo_limit_count:
-            config.CRAWLER_MAX_NOTES_COUNT = weibo_limit_count
+        user_max_notes = config.CRAWLER_MAX_NOTES_COUNT
+        if user_max_notes < weibo_limit_count:
+            user_max_notes = weibo_limit_count
         start_page = config.START_PAGE
 
         # Set the search type based on the configuration for weibo
@@ -157,11 +158,14 @@ class WeiboCrawler(AbstractCrawler):
             utils.logger.error(f"[WeiboCrawler.search] Invalid WEIBO_SEARCH_TYPE: {config.WEIBO_SEARCH_TYPE}")
             return
 
+        processed_note_ids = set()
+
         for keyword in config.KEYWORDS.split(","):
             source_keyword_var.set(keyword)
             utils.logger.info(f"[WeiboCrawler.search] Current search keyword: {keyword}")
             page = 1
-            while (page - start_page + 1) * weibo_limit_count <= config.CRAWLER_MAX_NOTES_COUNT:
+            total_crawled = 0
+            while total_crawled < user_max_notes:
                 if page < start_page:
                     utils.logger.info(f"[WeiboCrawler.search] Skip page: {page}")
                     page += 1
@@ -173,12 +177,21 @@ class WeiboCrawler(AbstractCrawler):
                 # If full text fetching is enabled, batch get full text of posts
                 note_list = await self.batch_get_notes_full_text(note_list)
                 for note_item in note_list:
-                    if note_item:
+                    if note_item and total_crawled < user_max_notes:
                         mblog: Dict = note_item.get("mblog")
                         if mblog:
-                            note_id_list.append(mblog.get("id"))
+                            note_id = mblog.get("id")
+                            
+                            if note_id in processed_note_ids:
+                                utils.logger.debug(f"[WeiboCrawler.search] 微博 {note_id} 已被其他关键词处理过，跳过")
+                                continue
+                            
+                            processed_note_ids.add(note_id)
+                            note_id_list.append(note_id)
                             await weibo_store.update_weibo_note(note_item)
                             await self.get_note_images(mblog)
+                            total_crawled += 1
+                            utils.logger.info(f"[WeiboCrawler.search] 已抓取 {total_crawled}/{user_max_notes} 条微博")
 
                 page += 1
 
@@ -187,6 +200,12 @@ class WeiboCrawler(AbstractCrawler):
                 utils.logger.info(f"[WeiboCrawler.search] Sleeping for {config.CRAWLER_MAX_SLEEP_SEC} seconds after page {page-1}")
 
                 await self.batch_get_notes_comments(note_id_list)
+                
+                if total_crawled >= user_max_notes:
+                    utils.logger.info(f"[WeiboCrawler.search] 已达到用户设置的抓取数量 {user_max_notes}，停止获取更多微博")
+                    break
+            
+            utils.logger.info(f"[WeiboCrawler.search] keyword:{keyword}, 最终获取 {total_crawled} 条微博")
 
     async def get_specified_notes(self):
         """
@@ -263,6 +282,8 @@ class WeiboCrawler(AbstractCrawler):
                     callback=weibo_store.batch_update_weibo_note_comments,
                     max_count=config.CRAWLER_MAX_COMMENTS_COUNT_SINGLENOTES,
                 )
+
+                utils.logger.info(f"[WeiboCrawler.get_note_comments] note_id: {note_id} comments have all been obtained and filtered ...")
             except DataFetchError as ex:
                 utils.logger.error(f"[WeiboCrawler.get_note_comments] get note_id: {note_id} comment error: {ex}")
             except Exception as e:

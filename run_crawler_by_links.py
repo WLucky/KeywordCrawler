@@ -76,6 +76,38 @@ def update_config_for_links(platform, video_links_str, max_comments, enable_sub_
 
         print(f'已更新BILI_SPECIFIED_ID_LIST，共 {len(video_list)} 个视频链接')
 
+    if 'xhs' in platform.lower():
+        xhs_config_file = 'config/xhs_config.py'
+        with open(xhs_config_file, 'r', encoding='utf-8') as f:
+            xhs_content = f.read()
+
+        new_list_str = ',\n    '.join([f'"{link}"' for link in video_list])
+
+        pattern = r'XHS_SPECIFIED_NOTE_URL_LIST = \[.*?\]'
+        replacement = f'XHS_SPECIFIED_NOTE_URL_LIST = [\n    {new_list_str},\n]'
+        xhs_content = re.sub(pattern, replacement, xhs_content, flags=re.DOTALL)
+
+        with open(xhs_config_file, 'w', encoding='utf-8') as f:
+            f.write(xhs_content)
+
+        print(f'已更新XHS_SPECIFIED_NOTE_URL_LIST，共 {len(video_list)} 个笔记链接')
+
+    if 'wb' in platform.lower():
+        wb_config_file = 'config/weibo_config.py'
+        with open(wb_config_file, 'r', encoding='utf-8') as f:
+            wb_content = f.read()
+
+        new_list_str = ',\n    '.join([f'"{link}"' for link in video_list])
+
+        pattern = r'WEIBO_SPECIFIED_ID_LIST = \[.*?\]'
+        replacement = f'WEIBO_SPECIFIED_ID_LIST = [\n    {new_list_str},\n]'
+        wb_content = re.sub(pattern, replacement, wb_content, flags=re.DOTALL)
+
+        with open(wb_config_file, 'w', encoding='utf-8') as f:
+            f.write(wb_content)
+
+        print(f'已更新WEIBO_SPECIFIED_ID_LIST，共 {len(video_list)} 个微博链接')
+
     base_config_file = 'config/base_config.py'
     with open(base_config_file, 'r', encoding='utf-8') as f:
         base_content = f.read()
@@ -132,7 +164,11 @@ def extract_video_links(item, video_links, platform):
         'note_url',
         'content_url',
         'video_download_url',
-        'download_url'
+        'download_url',
+        'url',
+        'share_url',
+        'mblog_url',
+        'original_url'
     ]
 
     title_fields = [
@@ -141,7 +177,10 @@ def extract_video_links(item, video_links, platform):
         'aweme_id',
         'video_id',
         'note_id',
-        'content_id'
+        'content_id',
+        'text',
+        'mblog',
+        'id'
     ]
 
     for field in url_fields:
@@ -151,12 +190,18 @@ def extract_video_links(item, video_links, platform):
 
     for field in title_fields:
         if field in item and item[field]:
-            title = str(item[field])
-            break
+            if isinstance(item[field], dict):
+                text = item[field].get('text', '')
+                if text:
+                    title = str(text)[:100]
+                    break
+            else:
+                title = str(item[field])
+                break
 
     if url:
         if not title:
-            title = f"{get_platform_name(platform)}视频"
+            title = f"{get_platform_name(platform)}内容"
         video_links.append((title, url))
 
 
@@ -313,6 +358,14 @@ def generate_config_json():
             'xlsx_sheets': ["content", "comments"],
             'video_naming_pattern': "bili_{video_id}.mp4"
         },
+        'xhs': {
+            'xlsx_sheets': ["content", "comments"],
+            'image_storage_path': "data/images"
+        },
+        'wb': {
+            'xlsx_sheets': ["content", "comments"],
+            'image_storage_path': "data/images"
+        },
         'tavily': {
             'xlsx_sheets': ["content"],
             'image_storage_path': "data/images"
@@ -333,6 +386,14 @@ def generate_config_json():
                 if 'bili' not in platforms_data:
                     platforms_data['bili'] = {'xlsx': [], 'video_files': []}
                 platforms_data['bili']['xlsx'].append(filename)
+            elif filename.startswith('xiaohongshu') or filename.startswith('xhs'):
+                if 'xhs' not in platforms_data:
+                    platforms_data['xhs'] = {'xlsx': [], 'image_files': []}
+                platforms_data['xhs']['xlsx'].append(filename)
+            elif filename.startswith('weibo') or filename.startswith('wb'):
+                if 'wb' not in platforms_data:
+                    platforms_data['wb'] = {'xlsx': [], 'image_files': []}
+                platforms_data['wb']['xlsx'].append(filename)
             elif filename.startswith('tavily'):
                 if 'tavily' not in platforms_data:
                     platforms_data['tavily'] = {'xlsx': [], 'image_files': []}
@@ -465,7 +526,7 @@ def main():
     if len(sys.argv) < 5:
         print('用法: python run_crawler_by_links.py <platform> <video_links> <max_comments> <enable_sub_comments> [enable_video_download]')
         print('示例: python run_crawler_by_links.py "dy" "https://www.douyin.com/video/123456" 20 true true')
-        print('平台选项: dy, bili')
+        print('平台选项: dy, bili, xhs, wb')
         sys.exit(1)
 
     platform = sys.argv[1]
