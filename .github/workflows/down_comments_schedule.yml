@@ -27,8 +27,25 @@ on:
     # 每小时整点触发(UTC),实际执行由 check job 内北京时间判断
     - cron: '0 * * * *'
   workflow_dispatch:
-    # 无 inputs,所有参数统一在下方 env 块配置
-    # 如需调整参数,直接编辑本文件的 env 块即可
+    # GitHub Actions 的 workflow_dispatch 界面不支持纯文本展示,
+    # 这里借用一个 config_info input 的 description 展示提示语。
+    # 该 input 不被任何 job 引用,纯展示用途,实际参数仍取自下方 env 块。
+    # ⚠️ 具体配置值不写在此处(避免与 env 块手动同步的维护负担),
+    #    运行时会自动从 env 块取值并打印到日志开头,永远准确。
+    inputs:
+      config_info:
+        description: |
+          ════════ 定时调度版爬虫 ════════
+          配置参数已写死在本 yml 文件的 env 块,本输入框无需填写。
+
+          查看当前配置的两种方式:
+          1. 运行后查看日志开头的「当前配置参数」输出(自动从 env 取值)
+          2. 直接查看本 workflow 源码的 env 块
+
+          修改配置:编辑本 yml 文件的 env 块即可,无需同步本提示。
+          确认后直接点击下方 "Run workflow"。
+        required: false
+        default: '已确认配置'
 
 # ===========================================================================
 # 全局配置参数(直接编辑本块即可调整,无需 inputs)
@@ -105,6 +122,32 @@ jobs:
           echo "Runner 系统时间(UTC):       $(date +'%Y-%m-%d %H:%M:%S %Z')"
           echo "北京时间(Asia/Shanghai):    $(TZ='Asia/Shanghai' date +'%Y-%m-%d %H:%M:%S %Z')"
           echo "--------------------------------------------------"
+
+          # 打印当前配置参数(自动从 env 块取值,无需手动同步,永远准确)
+          echo "========== 当前配置参数(读取自 env 块) =========="
+          echo "【调度参数】"
+          echo "  北京执行时间点(BEIJING_HOURS): ${BEIJING_HOURS}"
+          echo "  结束日期(END_DATE): ${END_DATE}"
+          echo "【业务参数】"
+          echo "  关键词(KEYWORDS): ${KEYWORDS}"
+          echo "  时间范围(TIME_TYPE): ${TIME_TYPE} 天"
+          echo "  视频数/关键词/平台(MAX_NOTES): ${MAX_NOTES}"
+          echo "  评论数/视频(MAX_COMMENTS): ${MAX_COMMENTS}"
+          echo "  Tavily 图片数/结果(MAX_IMAGES): ${MAX_IMAGES}"
+          echo "【平台开关】"
+          echo "  抖音(ENABLE_DY): ${ENABLE_DY}"
+          echo "  哔哩哔哩(ENABLE_BILI): ${ENABLE_BILI}"
+          echo "  小红书(ENABLE_XHS): ${ENABLE_XHS}"
+          echo "  微博(ENABLE_WB): ${ENABLE_WB}"
+          echo "  Tavily(ENABLE_TAVILY): ${ENABLE_TAVILY}"
+          echo "【媒体下载开关】"
+          echo "  抖音视频(ENABLE_DY_VIDEO): ${ENABLE_DY_VIDEO}"
+          echo "  B站视频(ENABLE_BILI_VIDEO): ${ENABLE_BILI_VIDEO}"
+          echo "  小红书视频(ENABLE_XHS_VIDEO): ${ENABLE_XHS_VIDEO}"
+          echo "  小红书/微博图片(ENABLE_XHS_WB_IMAGE): ${ENABLE_XHS_WB_IMAGE}"
+          echo "  Tavily 图片(ENABLE_TAVILY_IMG): ${ENABLE_TAVILY_IMG}"
+          echo "  二级评论(ENABLE_SUB_COMMENTS): ${ENABLE_SUB_COMMENTS}"
+          echo "================================================="
 
           # 取北京时间的小时和日期
           BJ_HOUR=$(TZ="Asia/Shanghai" date +'%H')
