@@ -24,9 +24,8 @@ name: 多平台关键词检索（定时调度版）
 
 on:
   schedule:
-    # 整点触发
-    - cron: '0 6,12,18,23,0 18,19,20 7 *'
-      timezone: 'Asia/Shanghai'
+    # 整点触发 UTC 比北京时间慢 8 小时，用目标时间减 8 
+    - cron: '10 22,4,10,15,16 17,18,19 7 *'
   workflow_dispatch:
     # GitHub Actions 的 workflow_dispatch 界面不支持纯文本展示,
     # 这里借用一个 config_info input 的 description 展示提示语。
