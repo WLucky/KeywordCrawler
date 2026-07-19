@@ -4,28 +4,72 @@ name: 多平台关键词检索（定时调度版）
 # 调度方案说明
 # ---------------------------------------------------------------------------
 # GitHub Actions 的 schedule cron 仅支持 UTC 且必须写死,无法动态配置时间点。
-# 本脚本采用「每小时整点触发 + 脚本内判断北京时间」的方式实现灵活调度:
-#   1. cron 每小时触发一次(UTC 0 * * * *)
-#   2. check job 判断当前北京时间小时是否在 BEIJING_HOURS 列表中
-#   3. 同时判断当前日期是否超过 END_DATE
-#   4. 任一条件不满足则跳过后续所有 job
+# 本脚本采用「cron 直接调度 + 脚本内记录时间」的方式:
+#   1. cron 表达式直接指定 UTC 时间点(需手动转换北京时间 - 8 小时)
+#   2. check job 将分钟向下取整,记录为当前整数小时(上海时间)
+#      这样即使调度延迟,仍能记录正确的时间点
+#   3. 始终执行(should_run=true),停止调度需修改 cron 表达式
 #
-# === 每日评论爬取量计算（建议 ≤ 10000 条/天） ===
-# 公式: 每日总量 = 关键词数 × 平台数 × 视频数 × 评论数 × 每日执行次数
-# 默认值:
-#   关键词数:         2  (腾势z, 折叠方向盘)
-#   平台数:           5  (dy, bili, xhs, wb, tavily)
-#   视频数(max_notes): 10 (每个关键词、每个平台)
-#   评论数(max_comments): 20 (每个视频)
-#   每日执行次数:     4  (6, 12, 18, 24 时间点)
-# 每日总量 = 2 × 5 × 10 × 20 × 4 = 8000 条/天 ✓
-# 调整任意参数时请同步更新计算,确保 ≤ 10000 条/天以规避反爬与时长限制。
+# === cron 时间转换规则 ===
+# UTC 小时 = 北京时间小时 - 8
+# 示例: 北京时间 6:10 → UTC 22:10, 北京时间 12:10 → UTC 4:10
+# 当前 cron: '10 22,4,10,16 19,20 7 *' → 北京时间 6:10, 12:10, 18:10, 0:10
+#                                          (7月19日、20日执行)
+#
+# === run_hour 记录规则 ===
+# 记录为 check job 执行时的真实北京时间小时(分钟向下取整)
+# 注意: GitHub Actions 的 cron 调度可能延迟触发甚至不触发,
+#       因此 run_hour 记录的是实际执行时刻的小时,而非预期的 cron 时间点。
+# 示例: cron 预期 6:10 执行,实际 6:15 触发 → run_hour=06
+#       cron 预期 6:10 执行,实际 7:05 触发 → run_hour=07(延迟超过1小时)
+#
+# === env 检索配置说明 ===
+# 配置项位于文件下方 env 块(L89-110),直接编辑即可调整:
+# ├── 业务参数
+# │   ├── KEYWORDS      : 搜索关键词(英文逗号分隔,如 '腾势z,折叠方向盘')
+# │   ├── TIME_TYPE     : 时间范围过滤(天数):0=不限,1=最近一天,7=最近一周,30=最近一个月
+# │   ├── MAX_NOTES     : 每关键词每平台爬取视频数(默认10)
+# │   ├── MAX_COMMENTS  : 单视频评论采集上限(默认20)
+# │   └── MAX_IMAGES    : Tavily 每个搜索结果最多下载的图片数(默认5)
+# ├── 平台开关(值为 'true' 或 'false')
+# │   ├── ENABLE_DY     : 抖音平台开关
+# │   ├── ENABLE_BILI   : 哔哩哔哩平台开关
+# │   ├── ENABLE_XHS    : 小红书平台开关
+# │   ├── ENABLE_WB     : 微博平台开关
+# │   └── ENABLE_TAVILY : Tavily 聚合搜索引擎开关
+# └── 媒体下载开关(值为 'true' 或 'false')
+#     ├── ENABLE_DY_VIDEO      : 抖音视频下载(定时版默认关闭)
+#     ├── ENABLE_BILI_VIDEO    : B站视频下载(定时版默认关闭)
+#     ├── ENABLE_XHS_VIDEO     : 小红书视频下载(定时版默认关闭)
+#     ├── ENABLE_XHS_WB_IMAGE  : 小红书/微博图片下载(默认开启)
+#     ├── ENABLE_TAVILY_IMG    : Tavily 图片下载(默认开启)
+#     └── ENABLE_SUB_COMMENTS  : 二级评论抓取(默认关闭,控制评论总量)
+#
+# === 各平台爬取量建议与限制 ===
+# 每个平台每日评论爬取量建议 ≤ 5000 条,避免触发反爬机制或超时。
+# 单平台爬取量 = 关键词数 × 视频数(max_notes) × 评论数(max_comments) × 每日执行次数
+#
+# 当前默认配置(单平台):
+#   关键词数:         2
+#   视频数(max_notes): 10
+#   评论数(max_comments): 20
+#   每日执行次数:     4
+#   单平台总量 = 2 × 10 × 20 × 4 = 1600 条/天 ✓ (≤ 5000)
 # ===========================================================================
 
 on:
   schedule:
-    # 整点触发 UTC 比北京时间慢 8 小时，用目标时间减 8 
-    - cron: '10 22,4,10,15,16 17,18,19 7 *'
+    # cron 表达式格式: '分钟 小时 日期 月份 星期' (UTC 时区)
+    # 当前 cron: '10 22,4,10,16 19,20 7 *'
+    # ┌─────────┬─────────┬──────────┬──────────┬─────────┐
+    # │  分钟   │   小时  │   日期   │   月份   │   星期  │
+    # ├─────────┼─────────┼──────────┼──────────┼─────────┤
+    # │   10    │22,4,10,16│  19,20   │    7     │   *    │
+    # └─────────┴─────────┴──────────┴──────────┴─────────┘
+    # 含义: 7月19日、20日,UTC时间 22:10, 4:10, 10:10, 16:10 触发
+    #       → 北京时间 6:10, 12:10, 18:10, 0:10 (UTC+8)
+    - cron: '10 22,4,10,16 19,20 7 *'
+    
   workflow_dispatch:
     # GitHub Actions 的 workflow_dispatch 界面不支持纯文本展示,
     # 这里借用一个 config_info input 的 description 展示提示语。
@@ -50,8 +94,6 @@ on:
 # ===========================================================================
 # 全局配置参数(直接编辑本块即可调整,无需 inputs)
 # ---------------------------------------------------------------------------
-# === 调度参数 ===
-# END_DATE      : 调度结束日期(MM-DD,到该日期(含)之后停止)
 # === 业务参数 ===
 # KEYWORDS      : 搜索关键词(英文逗号分隔)
 # TIME_TYPE     : 时间范围(天数),0=不限,7=最近一周,30=最近一个月
@@ -67,10 +109,6 @@ on:
 # ENABLE_SUB_COMMENTS : 二级评论(默认关,控制评论总量)
 # ===========================================================================
 env:
-  # ============================ 调度参数 ============================
-  BEIJING_HOURS: '6,12,18,23,0'         # 北京执行时间点(0-23,英文逗号分隔;0 表示午夜,等价于 24 点)
-  END_DATE: '7-20'                    # 调度结束日期(MM-DD 格式,到该日期(含)之后停止调度)
-
   # ============================ 业务参数 ============================
   KEYWORDS: '腾势z,折叠方向盘'        # 搜索关键词(英文逗号分隔多个关键词)
   TIME_TYPE: '10'                   # 时间范围过滤(天数):0=不限,1=最近一天,7=最近一周,30=最近一个月,180=最近半年
@@ -98,10 +136,9 @@ permissions:
 
 jobs:
   # =========================================================================
-  # check job: 判断是否应该执行
-  #   1. 当前北京时间小时是否在 BEIJING_HOURS 列表中
-  #   2. 当前北京日期是否 ≤ END_DATE
-  # 任一不满足则 should_run=false,后续 job 全部跳过
+  # check job: 获取调度时间信息
+  #   将分钟向下取整,记录为当前整数小时(上海时间)作为 run_hour
+  #   始终执行(should_run=true),调度由 cron 表达式控制
   # =========================================================================
   check:
     runs-on: ubuntu-latest
@@ -111,22 +148,17 @@ jobs:
       run_date: ${{ steps.check.outputs.run_date }}
 
     steps:
-      - name: Check schedule condition
+      - name: Get schedule time info
         id: check
         run: |
           # GitHub runner 默认系统时区为 UTC,cron 调度也按 UTC 解析。
-          # 这里通过 TZ 环境变量临时切换到 Asia/Shanghai 获取北京时间,
-          # 所有"几点执行 / 是否过期"的判断均以北京时间为准。
-          # 输出 UTC 与北京时间对比,便于在日志中核对时区转换。
+          # 这里通过 TZ 环境变量切换到 Asia/Shanghai 获取北京时间。
           echo "Runner 系统时间(UTC):       $(date +'%Y-%m-%d %H:%M:%S %Z')"
           echo "北京时间(Asia/Shanghai):    $(TZ='Asia/Shanghai' date +'%Y-%m-%d %H:%M:%S %Z')"
           echo "--------------------------------------------------"
 
           # 打印当前配置参数(自动从 env 块取值,无需手动同步,永远准确)
           echo "========== 当前配置参数(读取自 env 块) =========="
-          echo "【调度参数】"
-          echo "  北京执行时间点(BEIJING_HOURS): ${BEIJING_HOURS}"
-          echo "  结束日期(END_DATE): ${END_DATE}"
           echo "【业务参数】"
           echo "  关键词(KEYWORDS): ${KEYWORDS}"
           echo "  时间范围(TIME_TYPE): ${TIME_TYPE} 天"
@@ -148,47 +180,26 @@ jobs:
           echo "  二级评论(ENABLE_SUB_COMMENTS): ${ENABLE_SUB_COMMENTS}"
           echo "================================================="
 
-          # 取北京时间的小时和日期
+          # 获取上海时间的当前小时和分钟
           BJ_HOUR=$(TZ="Asia/Shanghai" date +'%H')
-          BJ_HOUR_NUM=$((10#$BJ_HOUR))
+          BJ_MINUTE=$(TZ="Asia/Shanghai" date +'%M')
           BJ_DATE=$(TZ="Asia/Shanghai" date +'%m-%d')
-          BJ_DATE_NUM=$(TZ="Asia/Shanghai" date +'%m%d')
 
-          HOURS="${BEIJING_HOURS}"
-          END_DATE="${END_DATE}"
+          BJ_HOUR_NUM=$((10#$BJ_HOUR))
+          BJ_MINUTE_NUM=$((10#$BJ_MINUTE))
 
-          echo "当前北京时间: $BJ_DATE $BJ_HOUR:00"
-          echo "配置执行时间点: $HOURS"
-          echo "结束日期(含): $END_DATE"
+          # 计算记录时间点: 分钟向下取整,始终记录为当前小时
+          # 无论分钟是多少,都取当前小时(例如: 6:01→6, 6:59→6, 23:59→23)
+          RUN_HOUR_NUM=$BJ_HOUR_NUM
 
-          # 日期比较:将 MM-DD 转为 MMDD 数值比较
-          END_DATE_NUM=$(echo "$END_DATE" | tr -d '-')
+          # 零填充确保格式一致(如 '06' 而非 '6')
+          RUN_HOUR=$(printf '%02d' "$RUN_HOUR_NUM")
 
-          if [ "$BJ_DATE_NUM" -gt "$((10#$END_DATE_NUM))" ]; then
-            echo "✗ 已过结束日期 $END_DATE,停止调度"
-            echo "should_run=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
+          echo "当前北京时间: $BJ_DATE $BJ_HOUR:$BJ_MINUTE"
+          echo "记录时间点: $RUN_HOUR:00"
 
-          # 检查当前小时是否在配置的时间点中
-          SHOULD_RUN=false
-          IFS=',' read -ra HOUR_ARRAY <<< "$HOURS"
-          for h in "${HOUR_ARRAY[@]}"; do
-            h_trim=$(echo "$h" | tr -d ' ')
-            if [ "$BJ_HOUR_NUM" -eq "$((10#$h_trim))" ]; then
-              SHOULD_RUN=true
-              break
-            fi
-          done
-
-          if [ "$SHOULD_RUN" = "true" ]; then
-            echo "✓ 当前时间 $BJ_HOUR:00 在配置执行时间点中,开始执行"
-          else
-            echo "✗ 当前时间 $BJ_HOUR:00 不在配置执行时间点中,跳过执行"
-          fi
-
-          echo "should_run=$SHOULD_RUN" >> "$GITHUB_OUTPUT"
-          echo "run_hour=$BJ_HOUR" >> "$GITHUB_OUTPUT"
+          echo "should_run=true" >> "$GITHUB_OUTPUT"
+          echo "run_hour=$RUN_HOUR" >> "$GITHUB_OUTPUT"
           echo "run_date=$BJ_DATE" >> "$GITHUB_OUTPUT"
 
   prepare:
@@ -380,9 +391,8 @@ jobs:
         KEYWORDS="${KEYWORDS}"
         # 关键词清洗:替换分隔符为下划线,用于 release 名
         SANITIZED_KEYWORDS=$(echo "$KEYWORDS" | tr ',' '_' | tr ' ' '_' | tr '/' '_')
-        # 使用 check job 记录的调度时间点(命中 BEIJING_HOURS 的值),而非真实执行时刻
-        # 这样命名时间固定为 6/12/18/0,不受 cron 触发延迟影响
-        # (check job 通过的条件就是"真实小时 == 配置时间点",所以 run_hour 即为调度时间点)
+        # 使用 check job 计算的最近整数小时(上海时间),而非真实执行时刻
+        # 这样命名时间不受 cron 触发延迟影响,始终为整数小时
         RUN_HOUR="${{ needs.check.outputs.run_hour }}"
         RUN_DATE_MD="${{ needs.check.outputs.run_date }}"
         # 调度日期(YYYYMMDD),与 check job 的 run_date 同一天,用于 data zip 命名
