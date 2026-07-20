@@ -74,50 +74,46 @@ jobs:
         
         python run_crawler_by_links.py "$PLATFORM" "$VIDEO_LINKS" "$MAX_COMMENTS" "$ENABLE_SUB_COMMENTS" "$ENABLE_VIDEO_DOWNLOAD"
     - name: Package data files
+      if: always()
       run: |
-        # 设置LC_ALL为UTF-8以支持中文字符
         export LC_ALL=C.UTF-8
         
-        DATE="$(TZ="Asia/Shanghai" date +'%Y%m%d')"
+        DATE=$(TZ="Asia/Shanghai" date +'%Y%m%d')
+        RUN_HOUR=$(TZ="Asia/Shanghai" date +'%H')
+        RUN_DATE_MD=$(TZ="Asia/Shanghai" date +'%m-%d')
+        ZIP_TIME="${DATE}_${RUN_HOUR}"
         
-        # 设置环境变量供后续步骤使用
-        echo "RELEASE_NAME=视频评论_${DATE}" >> $GITHUB_ENV
+        echo "RELEASE_NAME=视频评论_${RUN_DATE_MD}_${RUN_HOUR}" >> $GITHUB_ENV
         
-        # 打包整个data目录
         if [ -d "data" ]; then
-          # 计算data目录大小（字节）
           DATA_SIZE=$(du -sb data/ | cut -f1)
           echo "data目录大小: $DATA_SIZE 字节"
           
-          # 500MB = 500 * 1024 * 1024 = 524288000 字节
           MAX_SIZE=524288000
           
           if [ "$DATA_SIZE" -gt "$MAX_SIZE" ]; then
             echo "data目录超过500MB，将进行分卷压缩"
-            # 使用分卷压缩，每卷500MB
-            zip -r -UN=UTF8 -s 500m "${DATE}_${{ github.run_id }}" data/
+            zip -r -UN=UTF8 -s 500m "${ZIP_TIME}_${{ github.run_id }}" data/
             echo "已创建分卷压缩文件"
             
-            # 生成文件列表，每行一个文件
-            ls "${DATE}_${{ github.run_id }}".z* > files.txt
+            ls "${ZIP_TIME}_${{ github.run_id }}".z* > files.txt
             echo "FILE_LIST=files.txt" >> $GITHUB_ENV
           else
             echo "data目录未超过500MB，进行普通压缩"
-            # 使用-UN=UTF8选项确保zip包支持中文
-            zip -r -UN=UTF8 "${DATE}_${{ github.run_id }}.zip" data/
-            # 单个文件
-            echo "${DATE}_${{ github.run_id }}.zip" > files.txt
+            zip -r -UN=UTF8 "${ZIP_TIME}_${{ github.run_id }}.zip" data/
+            echo "${ZIP_TIME}_${{ github.run_id }}.zip" > files.txt
             echo "FILE_LIST=files.txt" >> $GITHUB_ENV
           fi
           
           echo "文件内容:"
-          ls -la "${DATE}_${{ github.run_id }}"* 2>/dev/null || ls -la "${DATE}_${{ github.run_id }}.zip" 2>/dev/null
+          ls -la "${ZIP_TIME}_${{ github.run_id }}"* 2>/dev/null || ls -la "${ZIP_TIME}_${{ github.run_id }}.zip" 2>/dev/null
         else
           echo "警告: data 目录不存在"
         fi
 
     - name: Read markdown content for release
       id: markdown
+      if: always()
       run: |
         export LC_ALL=C.UTF-8
         export LANG=C.UTF-8
@@ -136,6 +132,7 @@ jobs:
         fi
 
     - name: Create GitHub Release
+      if: always()
       uses: softprops/action-gh-release@v2
       with:
         tag_name: VideoLinks-${{ github.run_id }}
@@ -160,10 +157,32 @@ jobs:
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     - name: Upload data files as release assets
-      uses: softprops/action-gh-release@v2
-      with:
-        tag_name: VideoLinks-${{ github.run_id }}
-        files: ${{ github.workspace }}/*_${{ github.run_id }}.z*
-        token: ${{ secrets.GITHUB_TOKEN }}
+      if: always()
+      run: |
+        shopt -s nullglob
+        files=(${{ github.workspace }}/*_${{ github.run_id }}.z*)
+        if [ ${#files[@]} -eq 0 ]; then
+          echo "无文件可上传"
+          exit 0
+        fi
+        for file in "${files[@]}"; do
+          filename=$(basename "$file")
+          echo "上传: $filename"
+          
+          for attempt in 1 2 3; do
+            if gh release upload VideoLinks-${{ github.run_id }} "$file" --clobber; then
+              echo "✓ $filename 上传成功"
+              break
+            else
+              echo "✗ $filename 上传失败 (第 $attempt 次)，30秒后重试..."
+              if [ $attempt -lt 3 ]; then
+                sleep 30
+              else
+                echo "✗ $filename 重试 3 次仍失败，终止"
+                exit 1
+              fi
+            fi
+          done
+        done
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
