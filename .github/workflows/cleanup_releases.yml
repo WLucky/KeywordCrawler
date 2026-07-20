@@ -92,17 +92,19 @@ jobs:
 
             return all_releases
 
-        def get_all_workflow_runs():
-            """获取所有 workflow runs（处理分页）"""
+        def get_all_workflow_runs(cutoff_date):
+            """获取过期的 workflow runs（处理分页）"""
             all_runs = []
             page = 1
             per_page = 100
+            max_pages = 20
+            cutoff_date_str = cutoff_date.strftime('%Y-%m-%d')
             
-            while True:
+            while page <= max_pages:
                 print(f"获取第 {page} 页 workflow runs...")
                 stdout, stderr, returncode, http_code = run_command(
                     f'curl -s -w "\\n%{{http_code}}" -H "Authorization: token {os.environ["GITHUB_TOKEN"]}" '
-                    f'https://api.github.com/repos/{os.environ["REPO_OWNER"]}/{os.environ["REPO_NAME"]}/actions/runs?per_page={per_page}&page={page}'
+                    f'https://api.github.com/repos/{os.environ["REPO_OWNER"]}/{os.environ["REPO_NAME"]}/actions/runs?per_page={per_page}&page={page}&created=<={cutoff_date_str}'
                 )
                 
                 if returncode != 0 or (http_code and http_code >= 400):
@@ -125,6 +127,9 @@ jobs:
                     break
                 
                 page += 1
+
+            if page > max_pages:
+                print(f"警告: 达到最大页数限制 {max_pages}，可能还有未处理的 workflow runs")
 
             return all_runs
 
@@ -195,18 +200,18 @@ jobs:
         print(f"保留: {kept_count}")
         print(f"删除失败: {failed_count}")
 
-        # 获取所有 workflow runs
-        print("\n开始获取所有 workflow runs...")
-        runs = get_all_workflow_runs()
-        print(f"共获取 {len(runs)} 个 workflow runs")
+        # 获取过期的 workflow runs（API 已按日期过滤）
+        print("\n开始获取过期的 workflow runs...")
+        runs = get_all_workflow_runs(cutoff_date)
+        print(f"共获取 {len(runs)} 个过期的 workflow runs")
 
         # 统计变量
         total_runs = len(runs)
         deleted_runs_count = 0
-        kept_runs_count = 0
+        skipped_runs_count = 0
         failed_runs_count = 0
 
-        # 遍历所有 workflow runs
+        # 遍历所有过期的 workflow runs
         for run in runs:
             run_id = run['id']
             
@@ -214,38 +219,33 @@ jobs:
             current_run_id = os.environ.get('GITHUB_RUN_ID')
             if current_run_id and str(run_id) == current_run_id:
                 print(f"跳过当前正在执行的 workflow run: {run['name']} (ID: {run_id})")
-                kept_runs_count += 1
+                skipped_runs_count += 1
                 continue
             
             created_at = datetime.fromisoformat(run['created_at'].replace('Z', '+00:00'))
+            print(f"删除过期 workflow run: {run['name']} (ID: {run_id}, 创建于 {created_at})")
             
-            if created_at < cutoff_date:
-                print(f"删除过期 workflow run: {run['name']} (ID: {run_id}, 创建于 {created_at})")
-                
-                stdout, stderr, returncode, http_code = run_command(
-                    f'curl -s -w "\\n%{{http_code}}" -X DELETE -H "Authorization: token {os.environ["GITHUB_TOKEN"]}" '
-                    f'https://api.github.com/repos/{os.environ["REPO_OWNER"]}/{os.environ["REPO_NAME"]}/actions/runs/{run_id}'
-                )
-                
-                if returncode == 0 and (http_code is None or http_code < 400):
-                    print(f"成功删除 workflow run: {run_id}")
-                    deleted_runs_count += 1
-                else:
-                    print(f"删除 workflow run 失败: {run_id} (HTTP {http_code}) - {stderr}")
-                    failed_runs_count += 1
+            stdout, stderr, returncode, http_code = run_command(
+                f'curl -s -w "\\n%{{http_code}}" -X DELETE -H "Authorization: token {os.environ["GITHUB_TOKEN"]}" '
+                f'https://api.github.com/repos/{os.environ["REPO_OWNER"]}/{os.environ["REPO_NAME"]}/actions/runs/{run_id}'
+            )
+            
+            if returncode == 0 and (http_code is None or http_code < 400):
+                print(f"成功删除 workflow run: {run_id}")
+                deleted_runs_count += 1
             else:
-                print(f"保留 workflow run: {run['name']} (ID: {run_id}, 创建于 {created_at})")
-                kept_runs_count += 1
+                print(f"删除 workflow run 失败: {run_id} (HTTP {http_code}) - {stderr}")
+                failed_runs_count += 1
 
         # 输出 workflow runs 清理统计结果
         print("\n=== Workflow Runs 清理完成 ===")
         print(f"总 workflow runs: {total_runs}")
         print(f"已删除: {deleted_runs_count}")
-        print(f"保留: {kept_runs_count}")
+        print(f"跳过: {skipped_runs_count}")
         print(f"删除失败: {failed_runs_count}")
 
         # 输出总体统计结果
         print("\n=== 全部清理完成 ===")
         print(f"Releases - 总: {total_releases}, 删除: {deleted_count}, 保留: {kept_count}, 失败: {failed_count}")
-        print(f"Workflow Runs - 总: {total_runs}, 删除: {deleted_runs_count}, 保留: {kept_runs_count}, 失败: {failed_runs_count}")
+        print(f"Workflow Runs - 总: {total_runs}, 删除: {deleted_runs_count}, 跳过: {skipped_runs_count}, 失败: {failed_runs_count}")
         EOF
