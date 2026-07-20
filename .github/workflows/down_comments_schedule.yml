@@ -284,6 +284,36 @@ jobs:
       run: |
         pip install playwright
         playwright install
+    - name: Write cookies from secrets
+      run: |
+        if [ -n "${{ secrets.BILI_COOKIE }}" ]; then
+          echo "${{ secrets.BILI_COOKIE }}" > config/cookies/bili_cookie.txt
+          echo "Bilibili cookie written"
+        fi
+        if [ -n "${{ secrets.DY_COOKIE }}" ]; then
+          echo "${{ secrets.DY_COOKIE }}" > config/cookies/dy_cookie.txt
+          echo "Douyin cookie written"
+        fi
+        if [ -n "${{ secrets.XHS_COOKIE }}" ]; then
+          echo "${{ secrets.XHS_COOKIE }}" > config/cookies/xhs_cookie.txt
+          echo "Xiaohongshu cookie written"
+        fi
+        if [ -n "${{ secrets.WB_COOKIE }}" ]; then
+          echo "${{ secrets.WB_COOKIE }}" > config/cookies/wb_cookie.txt
+          echo "Weibo cookie written"
+        fi
+        if [ -n "${{ secrets.KS_COOKIE }}" ]; then
+          echo "${{ secrets.KS_COOKIE }}" > config/cookies/ks_cookie.txt
+          echo "Kuaishou cookie written"
+        fi
+        if [ -n "${{ secrets.TIEBA_COOKIE }}" ]; then
+          echo "${{ secrets.TIEBA_COOKIE }}" > config/cookies/tieba_cookie.txt
+          echo "Tieba cookie written"
+        fi
+        if [ -n "${{ secrets.ZHIHU_COOKIE }}" ]; then
+          echo "${{ secrets.ZHIHU_COOKIE }}" > config/cookies/zhihu_cookie.txt
+          echo "Zhihu cookie written"
+        fi
     - name: Run crawler for ${{ matrix.platform }}
       run: |
         timeout 19800 python run_crawler.py "${{ matrix.platform }}" "${KEYWORDS}" "${TIME_TYPE}" "${MAX_NOTES}" "${MAX_COMMENTS}" "${ENABLE_SUB_COMMENTS}" "${ENABLE_TAVILY_IMG}" "${MAX_IMAGES}" "${ENABLE_DY_VIDEO}" "${ENABLE_BILI_VIDEO}" "${ENABLE_XHS_VIDEO}" "${ENABLE_XHS_WB_IMAGE}" || echo "⚠️ 平台 ${{ matrix.platform }} 爬虫超时或失败,将尝试打包已采集的数据"
