@@ -102,7 +102,7 @@ jobs:
             
             while page <= max_pages:
                 print(f"获取第 {page} 页 workflow runs...")
-                url = f"https://api.github.com/repos/{os.environ['REPO_OWNER']}/{os.environ['REPO_NAME']}/actions/runs?per_page={per_page}&page={page}&created<={cutoff_date_str}"
+                url = f"https://api.github.com/repos/{os.environ['REPO_OWNER']}/{os.environ['REPO_NAME']}/actions/runs?per_page={per_page}&page={page}&created=%3C={cutoff_date_str}"
                 stdout, stderr, returncode, http_code = run_command(
                     f"curl -s -w \"\\n%{{http_code}}\" -H \"Authorization: token {os.environ['GITHUB_TOKEN']}\" '{url}'"
                 )
@@ -211,7 +211,7 @@ jobs:
         skipped_runs_count = 0
         failed_runs_count = 0
 
-        # 遍历所有过期的 workflow runs
+        # 遍历所有 workflow runs（客户端日期检查作为安全网）
         for run in runs:
             run_id = run['id']
             
@@ -223,6 +223,13 @@ jobs:
                 continue
             
             created_at = datetime.fromisoformat(run['created_at'].replace('Z', '+00:00'))
+            
+            # 客户端日期检查作为安全网
+            if created_at >= cutoff_date:
+                print(f"跳过（未过期）: {run['name']} (ID: {run_id}, 创建于 {created_at}, 截止日期: {cutoff_date})")
+                skipped_runs_count += 1
+                continue
+            
             print(f"删除过期 workflow run: {run['name']} (ID: {run_id}, 创建于 {created_at})")
             
             stdout, stderr, returncode, http_code = run_command(
