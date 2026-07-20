@@ -272,9 +272,12 @@ jobs:
         
         KEYWORDS="${{ github.event.inputs.keywords }}"
         SANITIZED_KEYWORDS=$(echo "$KEYWORDS" | tr ',' '_' | tr ' ' '_' | tr '/' '_')
-        DATE="$(TZ="Asia/Shanghai" date +'%Y%m%d')"
+        DATE=$(TZ="Asia/Shanghai" date +'%Y%m%d')
+        RUN_HOUR=$(TZ="Asia/Shanghai" date +'%H')
+        RUN_DATE_MD=$(TZ="Asia/Shanghai" date +'%m-%d')
+        ZIP_TIME="${DATE}_${RUN_HOUR}"
         
-        echo "RELEASE_NAME=${KEYWORDS}_${DATE}" >> $GITHUB_ENV
+        echo "RELEASE_NAME=${SANITIZED_KEYWORDS}_${RUN_DATE_MD}_${RUN_HOUR}" >> $GITHUB_ENV
         echo "SANITIZED_KEYWORDS=${SANITIZED_KEYWORDS}" >> $GITHUB_ENV
         
         if [ -d "data" ]; then
@@ -285,20 +288,20 @@ jobs:
           
           if [ "$DATA_SIZE" -gt "$MAX_SIZE" ]; then
             echo "data目录超过500MB，将进行分卷压缩"
-            zip -r -UN=UTF8 -s 500m "${DATE}_${{ github.run_id }}" data/
+            zip -r -UN=UTF8 -s 500m "${ZIP_TIME}_${{ github.run_id }}" data/
             echo "已创建分卷压缩文件"
             
-            ls "${DATE}_${{ github.run_id }}".z* > files.txt
+            ls "${ZIP_TIME}_${{ github.run_id }}".z* > files.txt
             echo "FILE_LIST=files.txt" >> $GITHUB_ENV
           else
             echo "data目录未超过500MB，进行普通压缩"
-            zip -r -UN=UTF8 "${DATE}_${{ github.run_id }}.zip" data/
-            echo "${DATE}_${{ github.run_id }}.zip" > files.txt
+            zip -r -UN=UTF8 "${ZIP_TIME}_${{ github.run_id }}.zip" data/
+            echo "${ZIP_TIME}_${{ github.run_id }}.zip" > files.txt
             echo "FILE_LIST=files.txt" >> $GITHUB_ENV
           fi
           
           echo "文件内容:"
-          ls -la "${DATE}_${{ github.run_id }}"* 2>/dev/null || ls -la "${DATE}_${{ github.run_id }}.zip" 2>/dev/null
+          ls -la "${ZIP_TIME}_${{ github.run_id }}"* 2>/dev/null || ls -la "${ZIP_TIME}_${{ github.run_id }}.zip" 2>/dev/null
         else
           echo "警告: data 目录不存在"
           echo "PART_FILES=" >> $GITHUB_ENV
