@@ -102,9 +102,9 @@ jobs:
             
             while page <= max_pages:
                 print(f"获取第 {page} 页 workflow runs...")
+                url = f"https://api.github.com/repos/{os.environ['REPO_OWNER']}/{os.environ['REPO_NAME']}/actions/runs?per_page={per_page}&page={page}&created<={cutoff_date_str}"
                 stdout, stderr, returncode, http_code = run_command(
-                    f'curl -s -w "\\n%{{http_code}}" -H "Authorization: token {os.environ["GITHUB_TOKEN"]}" '
-                    f'https://api.github.com/repos/{os.environ["REPO_OWNER"]}/{os.environ["REPO_NAME"]}/actions/runs?per_page={per_page}&page={page}&created=<={cutoff_date_str}'
+                    f"curl -s -w \"\\n%{{http_code}}\" -H \"Authorization: token {os.environ['GITHUB_TOKEN']}\" '{url}'"
                 )
                 
                 if returncode != 0 or (http_code and http_code >= 400):
