@@ -4,15 +4,15 @@ name: Auto Cleanup Old Releases & Runs
 
 on:
   schedule:
-    # 每周一凌晨3点执行（UTC时间），实现每7天清理一次
-    - cron: '0 3 * * 1'
+    # 每天凌晨0点执行（UTC时间）
+    - cron: '0 0 * * *'
   workflow_dispatch:
     inputs:
       days_to_keep:
         description: '保留最近多少天的release和workflow runs'
         required: true
         type: number
-        default: 7
+        default: 4
 
 permissions:
   contents: write
@@ -35,7 +35,7 @@ jobs:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         REPO_OWNER: ${{ github.repository_owner }}
         REPO_NAME: ${{ github.event.repository.name }}
-        DAYS_TO_KEEP: ${{ github.event.inputs.days_to_keep || 7 }}
+        DAYS_TO_KEEP: ${{ github.event.inputs.days_to_keep || 4 }}
         GITHUB_RUN_ID: ${{ github.run_id }}
       run: |
         python3 << 'EOF'
@@ -64,7 +64,6 @@ jobs:
             per_page = 100
             
             while True:
-                print(f"获取第 {page} 页 releases...")
                 stdout, stderr, returncode, http_code = run_command(
                     f'curl -s -w "\\n%{{http_code}}" -H "Authorization: token {os.environ["GITHUB_TOKEN"]}" '
                     f'https://api.github.com/repos/{os.environ["REPO_OWNER"]}/{os.environ["REPO_NAME"]}/releases?per_page={per_page}&page={page}'
@@ -101,7 +100,6 @@ jobs:
             cutoff_date_str = cutoff_date.strftime('%Y-%m-%d')
             
             while page <= max_pages:
-                print(f"获取第 {page} 页 workflow runs...")
                 url = f"https://api.github.com/repos/{os.environ['REPO_OWNER']}/{os.environ['REPO_NAME']}/actions/runs?per_page={per_page}&page={page}&created=%3C={cutoff_date_str}"
                 stdout, stderr, returncode, http_code = run_command(
                     f"curl -s -w \"\\n%{{http_code}}\" -H \"Authorization: token {os.environ['GITHUB_TOKEN']}\" '{url}'"
@@ -128,20 +126,14 @@ jobs:
                 
                 page += 1
 
-            if page > max_pages:
-                print(f"警告: 达到最大页数限制 {max_pages}，可能还有未处理的 workflow runs")
-
             return all_runs
 
         # 获取所有 releases
-        print("开始获取所有 releases...")
         releases = get_all_releases()
-        print(f"共获取 {len(releases)} 个 releases")
 
         # 计算过期时间
-        days_to_keep = int(os.environ.get("DAYS_TO_KEEP", 30))
+        days_to_keep = int(os.environ.get("DAYS_TO_KEEP", 4))
         cutoff_date = datetime.now(timezone.utc) - timedelta(days=days_to_keep)
-        print(f"清理 {days_to_keep} 天前的 releases (截止日期: {cutoff_date})")
 
         # 统计变量
         total_releases = len(releases)
@@ -156,14 +148,11 @@ jobs:
             
             # 跳过 draft 和 prerelease
             if release['draft'] or release['prerelease']:
-                print(f"跳过 draft/prerelease release: {release['name']}")
                 kept_count += 1
                 continue
 
             # 判断是否过期
             if created_at < cutoff_date:
-                print(f"删除过期 release: {release['name']} (创建于 {created_at})")
-                
                 # 删除 release
                 url = release['url']
                 stdout, stderr, returncode, http_code = run_command(
@@ -171,8 +160,6 @@ jobs:
                 )
                 
                 if returncode == 0 and (http_code is None or http_code < 400):
-                    print(f"成功删除: {release['name']}")
-                    
                     # 删除关联的 tag
                     tag_name = release['tag_name']
                     tag_url = f'https://api.github.com/repos/{os.environ["REPO_OWNER"]}/{os.environ["REPO_NAME"]}/git/refs/tags/{tag_name}'
@@ -180,17 +167,10 @@ jobs:
                         f'curl -s -w "\\n%{{http_code}}" -X DELETE -H "Authorization: token {os.environ["GITHUB_TOKEN"]}" {tag_url}'
                     )
                     
-                    if returncode_tag == 0 and (http_code_tag is None or http_code_tag < 400):
-                        print(f"成功删除 tag: {tag_name}")
-                    else:
-                        print(f"删除 tag 失败: {tag_name} - {stderr_tag}")
-                    
                     deleted_count += 1
                 else:
-                    print(f"删除失败: {release['name']} (HTTP {http_code}) - {stderr}")
                     failed_count += 1
             else:
-                print(f"保留 release: {release['name']} (创建于 {created_at})")
                 kept_count += 1
 
         # 输出 releases 清理统计结果
@@ -201,9 +181,7 @@ jobs:
         print(f"删除失败: {failed_count}")
 
         # 获取过期的 workflow runs（API 已按日期过滤）
-        print("\n开始获取过期的 workflow runs...")
         runs = get_all_workflow_runs(cutoff_date)
-        print(f"共获取 {len(runs)} 个过期的 workflow runs")
 
         # 统计变量
         total_runs = len(runs)
@@ -218,7 +196,6 @@ jobs:
             # 跳过当前正在执行的 workflow run
             current_run_id = os.environ.get('GITHUB_RUN_ID')
             if current_run_id and str(run_id) == current_run_id:
-                print(f"跳过当前正在执行的 workflow run: {run['name']} (ID: {run_id})")
                 skipped_runs_count += 1
                 continue
             
@@ -226,11 +203,8 @@ jobs:
             
             # 客户端日期检查作为安全网
             if created_at >= cutoff_date:
-                print(f"跳过（未过期）: {run['name']} (ID: {run_id}, 创建于 {created_at}, 截止日期: {cutoff_date})")
                 skipped_runs_count += 1
                 continue
-            
-            print(f"删除过期 workflow run: {run['name']} (ID: {run_id}, 创建于 {created_at})")
             
             stdout, stderr, returncode, http_code = run_command(
                 f'curl -s -w "\\n%{{http_code}}" -X DELETE -H "Authorization: token {os.environ["GITHUB_TOKEN"]}" '
@@ -238,10 +212,8 @@ jobs:
             )
             
             if returncode == 0 and (http_code is None or http_code < 400):
-                print(f"成功删除 workflow run: {run_id}")
                 deleted_runs_count += 1
             else:
-                print(f"删除 workflow run 失败: {run_id} (HTTP {http_code}) - {stderr}")
                 failed_runs_count += 1
 
         # 输出 workflow runs 清理统计结果
