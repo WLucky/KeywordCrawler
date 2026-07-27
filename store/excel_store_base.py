@@ -62,68 +62,45 @@ class ExcelStoreBase(AbstractStore):
     _lock = threading.Lock()
 
     # Column name mapping for cross-platform consistency
-    # Maps platform-specific field names to unified names for algorithm processing
+    # Maps platform-specific field names to unified names
+    # Reference: Douyin/Bilibili field names as the standard
     CONTENT_COLUMN_MAPPING = {
+        # Video ID mappings
         'note_id': 'video_id',
         'aweme_id': 'video_id',
         'content_id': 'video_id',
-        'video_id': 'video_id',
+        
+        # Video URL mappings
         'note_url': 'video_url',
         'aweme_url': 'video_url',
         'share_url': 'video_url',
         'content_url': 'video_url',
+        
+        # Description mappings
         'desc': 'description',
         'text': 'description',
-        'video_url': 'video_url',
-        'play_url': 'video_url',
+        
+        # Download URL mappings
         'download_url': 'video_download_url',
-        'video_download_url': 'video_download_url',
-        'title': 'title',
-        'type': 'type',
+        
+        # Time mappings (xhs time -> create_time)
         'time': 'create_time',
-        'last_update_time': 'last_update_time',
+        
+        # Like count mappings (douyin/xhs liked_count -> like_count)
         'liked_count': 'like_count',
+        
+        # Collect count mappings (douyin/xhs collected_count -> collect_count)
         'collected_count': 'collect_count',
-        'comment_count': 'comment_count',
-        'share_count': 'share_count',
-        'image_list': 'image_list',
-        'tag_list': 'tag_list',
-        'source_keyword': 'source_keyword',
-        'region': 'region',
-        'music': 'music',
-        'has_video': 'has_video',
-        'video_height': 'video_height',
-        'video_width': 'video_width',
-        'video_duration': 'video_duration',
-        'dynamic_cover': 'dynamic_cover',
-        'origin_cover': 'origin_cover',
-        'is_top': 'is_top',
-        'is_live': 'is_live',
-        'is_ad': 'is_ad',
-        # Bilibili field mappings
-        'video_play_count': 'video_play_count',
-        'video_favorite_count': 'video_favorite_count',
-        'video_coin_count': 'video_coin_count',
-        'video_danmaku': 'video_danmaku',
-        'video_comment': 'video_comment',
-        'video_cover_url': 'video_cover_url',
-        'disliked_count': 'disliked_count',
-        # Douyin field mappings
-        'aweme_type': 'aweme_type',
-        'cover_url': 'cover_url',
-        'music_download_url': 'music_download_url',
-        'note_download_url': 'note_download_url',
-        'user_signature': 'user_signature',
-        # Kuaishou field mappings
-        'viewd_count': 'viewed_count',
-        'viewed_count': 'viewed_count',
-        'video_play_url': 'video_play_url',
-        # Weibo field mappings
-        'content': 'content',
-        'create_date_time': 'create_date_time',
+        
+        # Bilibili specific mappings
+        'video_comment': 'comment_count',
+        'video_share_count': 'share_count',
+        'video_favorite_count': 'collect_count',
+        
+        # Weibo specific mappings
+        'content': 'description',
         'comments_count': 'comment_count',
         'shared_count': 'share_count',
-        'profile_url': 'profile_url',
     }
 
     COMMENT_COLUMN_MAPPING = {
@@ -142,7 +119,9 @@ class ExcelStoreBase(AbstractStore):
     }
 
     # Unified content headers across all platforms
+    # Only canonical/mapped names are included - original field names are mapped to these
     UNIFIED_CONTENT_HEADERS = [
+        # Common fields (all platforms)
         'video_id',
         'video_url',
         'title',
@@ -158,34 +137,26 @@ class ExcelStoreBase(AbstractStore):
         'image_list',
         'tag_list',
         'source_keyword',
-        'region',
-        'music',
-        'has_video',
-        'video_height',
-        'video_width',
-        'video_duration',
-        'dynamic_cover',
-        'origin_cover',
-        'is_top',
-        'is_live',
-        'is_ad',
-        # Bilibili specific fields
-        'video_play_count',
-        'video_favorite_count',
-        'video_coin_count',
-        'video_danmaku',
-        'video_comment',
-        'video_cover_url',
+        
         # Douyin specific fields
         'aweme_type',
         'cover_url',
         'music_download_url',
         'note_download_url',
+        
+        # Bilibili specific fields
+        'video_play_count',
+        'video_coin_count',
+        'video_danmaku',
+        'video_cover_url',
+        'disliked_count',
+        'video_type',
+        
         # Kuaishou specific fields
         'viewed_count',
         'video_play_url',
+        
         # Weibo specific fields
-        'content',
         'create_date_time',
     ]
 
