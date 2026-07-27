@@ -78,6 +78,52 @@ class ExcelStoreBase(AbstractStore):
         'play_url': 'video_url',
         'download_url': 'video_download_url',
         'video_download_url': 'video_download_url',
+        'title': 'title',
+        'type': 'type',
+        'time': 'create_time',
+        'last_update_time': 'last_update_time',
+        'liked_count': 'like_count',
+        'collected_count': 'collect_count',
+        'comment_count': 'comment_count',
+        'share_count': 'share_count',
+        'image_list': 'image_list',
+        'tag_list': 'tag_list',
+        'source_keyword': 'source_keyword',
+        'region': 'region',
+        'music': 'music',
+        'has_video': 'has_video',
+        'video_height': 'video_height',
+        'video_width': 'video_width',
+        'video_duration': 'video_duration',
+        'dynamic_cover': 'dynamic_cover',
+        'origin_cover': 'origin_cover',
+        'is_top': 'is_top',
+        'is_live': 'is_live',
+        'is_ad': 'is_ad',
+        # Bilibili field mappings
+        'video_play_count': 'video_play_count',
+        'video_favorite_count': 'video_favorite_count',
+        'video_coin_count': 'video_coin_count',
+        'video_danmaku': 'video_danmaku',
+        'video_comment': 'video_comment',
+        'video_cover_url': 'video_cover_url',
+        'disliked_count': 'disliked_count',
+        # Douyin field mappings
+        'aweme_type': 'aweme_type',
+        'cover_url': 'cover_url',
+        'music_download_url': 'music_download_url',
+        'note_download_url': 'note_download_url',
+        'user_signature': 'user_signature',
+        # Kuaishou field mappings
+        'viewd_count': 'viewed_count',
+        'viewed_count': 'viewed_count',
+        'video_play_url': 'video_play_url',
+        # Weibo field mappings
+        'content': 'content',
+        'create_date_time': 'create_date_time',
+        'comments_count': 'comment_count',
+        'shared_count': 'share_count',
+        'profile_url': 'profile_url',
     }
 
     COMMENT_COLUMN_MAPPING = {
@@ -93,10 +139,81 @@ class ExcelStoreBase(AbstractStore):
         'comment_like_count': 'like_count',
         'sub_comment_count': 'sub_comment_count',
         'create_time': 'create_time',
-        'user_id': 'user_id',
-        'nickname': 'nickname',
-        'avatar': 'avatar',
-        'ip_location': 'ip_location',
+    }
+
+    # Unified content headers across all platforms
+    UNIFIED_CONTENT_HEADERS = [
+        'video_id',
+        'video_url',
+        'title',
+        'description',
+        'type',
+        'create_time',
+        'last_update_time',
+        'like_count',
+        'collect_count',
+        'comment_count',
+        'share_count',
+        'video_download_url',
+        'image_list',
+        'tag_list',
+        'source_keyword',
+        'region',
+        'music',
+        'has_video',
+        'video_height',
+        'video_width',
+        'video_duration',
+        'dynamic_cover',
+        'origin_cover',
+        'is_top',
+        'is_live',
+        'is_ad',
+        # Bilibili specific fields
+        'video_play_count',
+        'video_favorite_count',
+        'video_coin_count',
+        'video_danmaku',
+        'video_comment',
+        'video_cover_url',
+        # Douyin specific fields
+        'aweme_type',
+        'cover_url',
+        'music_download_url',
+        'note_download_url',
+        # Kuaishou specific fields
+        'viewed_count',
+        'video_play_url',
+        # Weibo specific fields
+        'content',
+        'create_date_time',
+    ]
+
+    # Unified comment headers across all platforms
+    UNIFIED_COMMENT_HEADERS = [
+        'video_id',
+        'comment_id',
+        'parent_comment_id',
+        'content',
+        'like_count',
+        'sub_comment_count',
+        'create_time',
+    ]
+
+    # Sensitive fields to be removed from export (personal information)
+    SENSITIVE_FIELDS = {
+        'user_id',
+        'ip_location',
+        'avatar',
+        'nickname',
+        'xsec_token',
+        'uid',
+        'sec_uid',
+        'open_id',
+        'union_id',
+        'mobile',
+        'email',
+        'phone',
     }
 
     @classmethod
@@ -282,7 +399,8 @@ class ExcelStoreBase(AbstractStore):
         """
         mapped_item = self._map_columns(content_item, self.CONTENT_COLUMN_MAPPING)
 
-        headers = list(mapped_item.keys())
+        # Use unified headers for cross-platform consistency
+        headers = self.UNIFIED_CONTENT_HEADERS
 
         if not self.contents_headers_written:
             self._write_headers(self.contents_sheet, headers)
@@ -296,17 +414,27 @@ class ExcelStoreBase(AbstractStore):
     def _map_columns(self, item: Dict, mapping: Dict) -> Dict:
         """
         Map platform-specific column names to unified names for algorithm processing
+        Also filters out sensitive personal information fields
 
         Args:
             item: Original data dictionary
             mapping: Column name mapping dictionary
 
         Returns:
-            Mapped data dictionary with unified column names
+            Mapped data dictionary with unified column names (sensitive fields removed)
         """
         mapped = {}
         for key, value in item.items():
+            # Skip sensitive fields
+            if key.lower() in self.SENSITIVE_FIELDS:
+                continue
+            
             new_key = mapping.get(key, key)
+            
+            # Skip if mapped key is sensitive
+            if new_key.lower() in self.SENSITIVE_FIELDS:
+                continue
+            
             if new_key in mapped:
                 if not mapped[new_key]:
                     mapped[new_key] = value
@@ -323,7 +451,8 @@ class ExcelStoreBase(AbstractStore):
         """
         mapped_item = self._map_columns(comment_item, self.COMMENT_COLUMN_MAPPING)
 
-        headers = list(mapped_item.keys())
+        # Use unified headers for cross-platform consistency
+        headers = self.UNIFIED_COMMENT_HEADERS
 
         if not self.comments_headers_written:
             self._write_headers(self.comments_sheet, headers)
@@ -338,8 +467,14 @@ class ExcelStoreBase(AbstractStore):
         Args:
             creator: Creator data dictionary
         """
-        # Define headers
-        headers = list(creator.keys())
+        # Filter out sensitive fields from creator data
+        filtered_creator = {
+            key: value for key, value in creator.items()
+            if key.lower() not in self.SENSITIVE_FIELDS
+        }
+
+        # Define headers (only include non-sensitive fields)
+        headers = list(filtered_creator.keys())
 
         # Write headers if first time
         if not self.creators_headers_written:
@@ -347,7 +482,7 @@ class ExcelStoreBase(AbstractStore):
             self.creators_headers_written = True
 
         # Write data row
-        self._write_row(self.creators_sheet, creator, headers)
+        self._write_row(self.creators_sheet, filtered_creator, headers)
 
         utils.logger.info(f"[ExcelStoreBase] Stored creator to Excel: {creator.get('user_id', 'N/A')}")
 

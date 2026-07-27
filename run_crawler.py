@@ -837,6 +837,7 @@ def generate_config_json():
         },
         'xhs': {
             'xlsx_sheets': ["content", "comments"],
+            'video_naming_pattern': "xhs_{video_id}.mp4",
             'image_storage_path': "data/images"
         },
         'wb': {
@@ -895,6 +896,12 @@ def generate_config_json():
                 if 'video_files' not in platforms_data['bili']:
                     platforms_data['bili']['video_files'] = []
                 platforms_data['bili']['video_files'].append(filename)
+            elif filename.startswith('xhs_'):
+                if 'xhs' not in platforms_data:
+                    platforms_data['xhs'] = {'xlsx': [], 'video_files': []}
+                if 'video_files' not in platforms_data['xhs']:
+                    platforms_data['xhs']['video_files'] = []
+                platforms_data['xhs']['video_files'].append(filename)
 
     # 扫描图片目录
     images_dir = data_dir / 'images'

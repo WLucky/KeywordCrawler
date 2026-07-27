@@ -21,6 +21,7 @@
 # @Author  : helloteemo
 # @Time    : 2024/7/11 22:35
 # @Desc    : Xiaohongshu media storage
+import json
 import pathlib
 from typing import Dict
 
@@ -83,11 +84,42 @@ class XiaoHongShuImage(AbstractStoreImage):
 
 
 class XiaoHongShuVideo(AbstractStoreVideo):
+    VIDEO_CONFIG_FILE = "data/video/video_config.json"
+
     def __init__(self):
         if config.SAVE_DATA_PATH:
             self.video_store_path = f"{config.SAVE_DATA_PATH}/video"
         else:
             self.video_store_path = "data/video"
+
+    @classmethod
+    def _load_video_config(cls) -> Dict[str, str]:
+        """Load video config from JSON file"""
+        try:
+            if pathlib.Path(cls.VIDEO_CONFIG_FILE).exists():
+                with open(cls.VIDEO_CONFIG_FILE, 'r', encoding='utf-8') as f:
+                    return json.load(f)
+        except Exception as e:
+            utils.logger.warning(f"[XiaoHongShuVideo] Failed to load video config: {e}")
+        return {}
+
+    @classmethod
+    def _save_video_config(cls, config_data: Dict[str, str]) -> None:
+        """Save video config to JSON file"""
+        try:
+            config_file_path = pathlib.Path(cls.VIDEO_CONFIG_FILE)
+            config_file_path.parent.mkdir(parents=True, exist_ok=True)
+            with open(cls.VIDEO_CONFIG_FILE, 'w', encoding='utf-8') as f:
+                json.dump(config_data, f, ensure_ascii=False, indent=2)
+        except Exception as e:
+            utils.logger.error(f"[XiaoHongShuVideo] Failed to save video config: {e}")
+
+    @classmethod
+    def _update_video_config(cls, notice_id: str, video_filename: str) -> None:
+        """Update video config with new video mapping"""
+        config_data = cls._load_video_config()
+        config_data[notice_id] = video_filename
+        cls._save_video_config(config_data)
 
     async def store_video(self, video_content_item: Dict):
         """
@@ -127,8 +159,14 @@ class XiaoHongShuVideo(AbstractStoreVideo):
         Returns:
 
         """
-        pathlib.Path(self.video_store_path).mkdir(parents=True, exist_ok=True)
-        save_file_name = self.make_save_file_name(notice_id, extension_file_name)
-        async with aiofiles.open(save_file_name, 'wb') as f:
-            await f.write(video_content)
-            utils.logger.info(f"[XiaoHongShuVideoStoreImplement.save_video] save video {save_file_name} success ...")
+        try:
+            pathlib.Path(self.video_store_path).mkdir(parents=True, exist_ok=True)
+            save_file_name = self.make_save_file_name(notice_id, extension_file_name)
+            async with aiofiles.open(save_file_name, 'wb') as f:
+                await f.write(video_content)
+                utils.logger.info(f"[XiaoHongShuVideoStoreImplement.save_video] save video {save_file_name} success ...")
+
+            # 更新视频配置文件
+            self._update_video_config(notice_id, f"xhs_{notice_id}.mp4")
+        except Exception as e:
+            utils.logger.error(f"[XiaoHongShuVideoStoreImplement.save_video] Failed to save video: {e}")
