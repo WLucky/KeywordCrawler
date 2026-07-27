@@ -17,12 +17,12 @@ on:
         description: '小红书平台'
         required: true
         type: boolean
-        default: false
+        default: true
       enable_wb:
         description: '微博平台'
         required: true
         type: boolean
-        default: false
+        default: true
       enable_tavily:
         description: 'Tavily聚合引擎'
         required: true

@@ -382,10 +382,34 @@ class ExcelStoreBase(AbstractStore):
         content_id = mapped_item.get('video_id') or content_item.get('note_id') or content_item.get('aweme_id') or content_item.get('content_id') or 'N/A'
         utils.logger.info(f"[ExcelStoreBase] Stored content to Excel: {content_id}")
 
+    def _timestamp_to_datetime(self, timestamp) -> str:
+        """
+        Convert timestamp to readable datetime string (YYYY-MM-DD HH:MM:SS)
+        Supports both seconds and milliseconds timestamps
+        
+        Args:
+            timestamp: Timestamp (int or string)
+            
+        Returns:
+            Formatted datetime string
+        """
+        if not timestamp:
+            return ""
+        try:
+            ts = int(timestamp)
+            # Handle milliseconds timestamp (e.g., xhs time field)
+            if ts > 10**12:
+                ts = ts // 1000
+            return datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M:%S")
+        except Exception as e:
+            utils.logger.error(f"[_timestamp_to_datetime] Failed to convert timestamp {timestamp}: {e}")
+            return str(timestamp)
+
     def _map_columns(self, item: Dict, mapping: Dict) -> Dict:
         """
         Map platform-specific column names to unified names for algorithm processing
         Also filters out sensitive personal information fields
+        Also converts timestamps to readable datetime strings
 
         Args:
             item: Original data dictionary
@@ -395,6 +419,8 @@ class ExcelStoreBase(AbstractStore):
             Mapped data dictionary with unified column names (sensitive fields removed)
         """
         mapped = {}
+        comment_id = item.get('comment_id') or item.get('id')
+        
         for key, value in item.items():
             # Skip sensitive fields
             if key.lower() in self.SENSITIVE_FIELDS:
@@ -406,11 +432,29 @@ class ExcelStoreBase(AbstractStore):
             if new_key.lower() in self.SENSITIVE_FIELDS:
                 continue
             
+            # Convert timestamps to readable datetime
+            if key in ('time', 'create_time', 'last_update_time') and value:
+                value = self._timestamp_to_datetime(value)
+            
+            # Handle parent_comment_id: if equals comment_id, set to 0
+            if new_key == 'parent_comment_id' and value:
+                value_str = str(value)
+                if comment_id and str(comment_id) == value_str:
+                    value = '0'
+            
             if new_key in mapped:
                 if not mapped[new_key]:
                     mapped[new_key] = value
             else:
                 mapped[new_key] = value
+        
+        # For weibo, set title from content (first 50 chars)
+        if 'title' not in mapped or not mapped['title']:
+            if 'description' in mapped and mapped['description']:
+                mapped['title'] = str(mapped['description'])[:50]
+            elif 'content' in mapped and mapped['content']:
+                mapped['title'] = str(mapped['content'])[:50]
+        
         return mapped
 
     async def store_comment(self, comment_item: Dict):
