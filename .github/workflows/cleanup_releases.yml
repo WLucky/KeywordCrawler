@@ -128,6 +128,40 @@ jobs:
 
             return all_runs
 
+        def get_all_tags():
+            """获取所有 tags（处理分页）"""
+            all_tags = []
+            page = 1
+            per_page = 100
+            
+            while True:
+                stdout, stderr, returncode, http_code = run_command(
+                    f'curl -s -w "\\n%{{http_code}}" -H "Authorization: token {os.environ["GITHUB_TOKEN"]}" '
+                    f'https://api.github.com/repos/{os.environ["REPO_OWNER"]}/{os.environ["REPO_NAME"]}/tags?per_page={per_page}&page={page}'
+                )
+                
+                if returncode != 0 or (http_code and http_code >= 400):
+                    print(f"获取 tags 失败 (HTTP {http_code}): {stderr}")
+                    sys.exit(1)
+
+                try:
+                    tags = json.loads(stdout)
+                except json.JSONDecodeError as e:
+                    print(f"解析 tags JSON 失败: {e}")
+                    sys.exit(1)
+
+                if not tags:
+                    break
+
+                all_tags.extend(tags)
+                
+                if len(tags) < per_page:
+                    break
+                
+                page += 1
+
+            return all_tags
+
         # 获取所有 releases
         releases = get_all_releases()
 
@@ -180,6 +214,76 @@ jobs:
         print(f"保留: {kept_count}")
         print(f"删除失败: {failed_count}")
 
+        # 清理悬空 tags（没有对应 release 的 tags）
+        tags = get_all_tags()
+        # 构建保留的 release tag 名称集合（原始 releases 减去已删除的）
+        release_tag_names = set()
+        for release in releases:
+            created_at = datetime.fromisoformat(release['created_at'].replace('Z', '+00:00'))
+            # 保留非过期的 releases 的 tag，以及 draft/prerelease 的 tags
+            if release['draft'] or release['prerelease'] or created_at >= cutoff_date:
+                release_tag_names.add(release['tag_name'])
+        
+        # 统计变量
+        total_tags = len(tags)
+        deleted_orphan_tags_count = 0
+        kept_tags_count = 0
+        failed_orphan_tags_count = 0
+        skipped_protected_tags_count = 0
+        
+        # 允许删除的自动生成标签模式（匹配工作流中使用的模式）
+        allowed_delete_patterns = ['Comments-', 'VideoLinks-']
+        # 保护的标签前缀（版本标签等）
+        protected_prefixes = ['v']
+        
+        # 遍历所有 tags
+        for tag in tags:
+            tag_name = tag['name']
+            
+            # 如果 tag 有对应的 release，保留
+            if tag_name in release_tag_names:
+                kept_tags_count += 1
+                continue
+            
+            # 检查是否为保护的标签（版本标签等）
+            is_protected = False
+            for prefix in protected_prefixes:
+                if tag_name.startswith(prefix):
+                    is_protected = True
+                    break
+            if is_protected:
+                skipped_protected_tags_count += 1
+                continue
+            
+            # 检查是否匹配允许删除的模式
+            matches_allowed_pattern = False
+            for pattern in allowed_delete_patterns:
+                if tag_name.startswith(pattern):
+                    matches_allowed_pattern = True
+                    break
+            
+            if matches_allowed_pattern:
+                tag_url = f'https://api.github.com/repos/{os.environ["REPO_OWNER"]}/{os.environ["REPO_NAME"]}/git/refs/tags/{tag_name}'
+                stdout_tag, stderr_tag, returncode_tag, http_code_tag = run_command(
+                    f'curl -s -w "\\n%{{http_code}}" -X DELETE -H "Authorization: token {os.environ["GITHUB_TOKEN"]}" {tag_url}'
+                )
+                
+                if returncode_tag == 0 and (http_code_tag is None or http_code_tag < 400):
+                    deleted_orphan_tags_count += 1
+                else:
+                    failed_orphan_tags_count += 1
+            else:
+                # 不匹配允许删除模式的悬空标签，保留并记录
+                skipped_protected_tags_count += 1
+        
+        # 输出悬空 tags 清理统计结果
+        print("\n=== 悬空 Tags 清理完成 ===")
+        print(f"总 tags: {total_tags}")
+        print(f"已删除悬空 tags: {deleted_orphan_tags_count}")
+        print(f"保留（有对应 release）: {kept_tags_count}")
+        print(f"跳过（保护标签）: {skipped_protected_tags_count}")
+        print(f"删除失败: {failed_orphan_tags_count}")
+
         # 获取过期的 workflow runs（API 已按日期过滤）
         runs = get_all_workflow_runs(cutoff_date)
 
@@ -226,5 +330,6 @@ jobs:
         # 输出总体统计结果
         print("\n=== 全部清理完成 ===")
         print(f"Releases - 总: {total_releases}, 删除: {deleted_count}, 保留: {kept_count}, 失败: {failed_count}")
+        print(f"Orphan Tags - 总: {total_tags}, 删除: {deleted_orphan_tags_count}, 保留: {kept_tags_count}, 跳过: {skipped_protected_tags_count}, 失败: {failed_orphan_tags_count}")
         print(f"Workflow Runs - 总: {total_runs}, 删除: {deleted_runs_count}, 跳过: {skipped_runs_count}, 失败: {failed_runs_count}")
         EOF
