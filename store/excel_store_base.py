@@ -80,8 +80,7 @@ class ExcelStoreBase(AbstractStore):
         'desc': 'description',
         'text': 'description',
         
-        # Download URL mappings
-        'download_url': 'video_download_url',
+        
         
         # Time mappings (xhs time -> create_time)
         'time': 'create_time',
@@ -133,7 +132,6 @@ class ExcelStoreBase(AbstractStore):
         'collect_count',
         'comment_count',
         'share_count',
-        'video_download_url',
         'image_list',
         'tag_list',
         'source_keyword',
@@ -141,8 +139,6 @@ class ExcelStoreBase(AbstractStore):
         # Douyin specific fields
         'aweme_type',
         'cover_url',
-        'music_download_url',
-        'note_download_url',
         
         # Bilibili specific fields
         'video_play_count',
@@ -171,7 +167,7 @@ class ExcelStoreBase(AbstractStore):
         'create_time',
     ]
 
-    # Sensitive fields to be removed from export (personal information)
+    # Sensitive fields to be removed from export (personal information and download URLs)
     SENSITIVE_FIELDS = {
         'user_id',
         'ip_location',
@@ -185,6 +181,10 @@ class ExcelStoreBase(AbstractStore):
         'mobile',
         'email',
         'phone',
+        'video_download_url',
+        'music_download_url',
+        'note_download_url',
+        'download_url',
     }
 
     @classmethod

@@ -376,8 +376,8 @@ class WeiboCrawler(AbstractCrawler):
         if not config.ENABLE_GET_MEIDAS:
             utils.logger.info(f"[WeiboCrawler.get_note_images] Crawling image mode is not enabled")
             return
-        if not getattr(config, 'ENABLE_XHS_WB_IMAGE', True):
-            utils.logger.info(f"[WeiboCrawler.get_note_images] 微博图片下载已关闭（ENABLE_XHS_WB_IMAGE=False）")
+        if not getattr(config, 'ENABLE_IMAGE_DOWNLOAD', True):
+            utils.logger.info(f"[WeiboCrawler.get_note_images] 微博图片下载已关闭（ENABLE_IMAGE_DOWNLOAD=False）")
             return
 
         max_images = getattr(config, 'WEIBO_MAX_IMAGES_COUNT', 2)

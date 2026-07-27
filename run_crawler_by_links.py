@@ -37,7 +37,7 @@ class Unbuffered:
 sys.stdout = Unbuffered(sys.stdout)
 
 
-def update_config_for_links(platform, video_links_str, max_comments, enable_sub_comments, enable_video_download):
+def update_config_for_links(platform, video_links_str, max_comments, enable_sub_comments, enable_video_download, enable_image_download):
     """更新配置文件用于视频链接爬取"""
     
     video_list = [link.strip() for link in video_links_str.split(';') if link.strip()]
@@ -125,13 +125,14 @@ def update_config_for_links(platform, video_links_str, max_comments, enable_sub_
     base_content = re.sub(r'ENABLE_GET_COMMENTS = \w+', f'ENABLE_GET_COMMENTS = True', base_content)
     base_content = re.sub(r'ENABLE_GET_SUB_COMMENTS = \w+', f'ENABLE_GET_SUB_COMMENTS = {enable_sub_comments}', base_content)
     base_content = re.sub(r'ENABLE_GET_MEIDAS = \w+', f'ENABLE_GET_MEIDAS = {enable_video_download}', base_content)
+    base_content = re.sub(r'ENABLE_IMAGE_DOWNLOAD = \w+', f'ENABLE_IMAGE_DOWNLOAD = {enable_image_download}', base_content)
 
     with open(base_config_file, 'w', encoding='utf-8') as f:
         f.write(base_content)
 
     print(f'已更新配置: PLATFORM={platform}, CRAWLER_TYPE=detail')
     print(f'评论数量: {max_comments}, 二级评论: {enable_sub_comments}')
-    print(f'视频下载: {enable_video_download}, 评论爬取: True')
+    print(f'视频下载: {enable_video_download}, 图片下载: {enable_image_download}, 评论爬取: True')
 
 
 def get_platform_name(platform):
@@ -163,8 +164,6 @@ def extract_video_links(item, video_links, platform):
         'video_play_url',
         'note_url',
         'content_url',
-        'video_download_url',
-        'download_url',
         'url',
         'share_url',
         'mblog_url',
@@ -490,7 +489,7 @@ def generate_config_json():
     return config_data
 
 
-def run_crawler_by_links(platform, video_links, max_comments, enable_sub_comments, enable_video_download):
+def run_crawler_by_links(platform, video_links, max_comments, enable_sub_comments, enable_video_download, enable_image_download):
     """通过视频链接运行爬虫"""
     print(f'=========================================')
     print(f'开始爬取视频评论')
@@ -499,6 +498,7 @@ def run_crawler_by_links(platform, video_links, max_comments, enable_sub_comment
     print(f'评论数量: {max_comments}')
     print(f'二级评论: {enable_sub_comments}')
     print(f'视频下载: {enable_video_download}')
+    print(f'图片下载: {enable_image_download}')
     print(f'=========================================')
 
     platforms = [p.strip() for p in platform.split(',')]
@@ -506,7 +506,7 @@ def run_crawler_by_links(platform, video_links, max_comments, enable_sub_comment
     for p in platforms:
         print(f"\n--- 处理平台: {get_platform_name(p)} ---")
         
-        update_config_for_links(p, video_links, max_comments, enable_sub_comments, enable_video_download)
+        update_config_for_links(p, video_links, max_comments, enable_sub_comments, enable_video_download, enable_image_download)
 
         print("开始爬取指定视频链接...")
         try:
@@ -531,8 +531,8 @@ def run_crawler_by_links(platform, video_links, max_comments, enable_sub_comment
 
 def main():
     if len(sys.argv) < 5:
-        print('用法: python run_crawler_by_links.py <platform> <video_links> <max_comments> <enable_sub_comments> [enable_video_download]')
-        print('示例: python run_crawler_by_links.py "dy" "https://www.douyin.com/video/123456" 20 true true')
+        print('用法: python run_crawler_by_links.py <platform> <video_links> <max_comments> <enable_sub_comments> [enable_video_download] [enable_image_download]')
+        print('示例: python run_crawler_by_links.py "dy" "https://www.douyin.com/video/123456" 20 true true true')
         print('平台选项: dy, bili, xhs, wb')
         sys.exit(1)
 
@@ -541,8 +541,9 @@ def main():
     max_comments = int(sys.argv[3])
     enable_sub_comments = sys.argv[4].lower() == 'true'
     enable_video_download = sys.argv[5].lower() == 'true' if len(sys.argv) > 5 else True
+    enable_image_download = sys.argv[6].lower() == 'true' if len(sys.argv) > 6 else True
 
-    run_crawler_by_links(platform, video_links, max_comments, enable_sub_comments, enable_video_download)
+    run_crawler_by_links(platform, video_links, max_comments, enable_sub_comments, enable_video_download, enable_image_download)
 
 
 if __name__ == '__main__':

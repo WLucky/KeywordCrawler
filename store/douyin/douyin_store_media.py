@@ -31,9 +31,9 @@ import config
 class DouYinImage(AbstractStoreImage):
     def __init__(self):
         if config.SAVE_DATA_PATH:
-            self.image_store_path = f"{config.SAVE_DATA_PATH}/douyin/images"
+            self.image_store_path = f"{config.SAVE_DATA_PATH}/images/dy"
         else:
-            self.image_store_path = "data/douyin/images"
+            self.image_store_path = "data/images/dy"
 
     async def store_image(self, image_content_item: Dict):
         """

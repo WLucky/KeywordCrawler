@@ -35,6 +35,11 @@ on:
         required: true
         type: boolean
         default: true
+      enable_image_download:
+        description: '是否下载图片（抖音/小红书/微博）'
+        required: true
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -101,8 +106,9 @@ jobs:
         MAX_COMMENTS="${{ github.event.inputs.max_comments }}"
         ENABLE_SUB_COMMENTS="${{ github.event.inputs.enable_sub_comments }}"
         ENABLE_VIDEO_DOWNLOAD="${{ github.event.inputs.enable_video_download }}"
+        ENABLE_IMAGE_DOWNLOAD="${{ github.event.inputs.enable_image_download }}"
         
-        python run_crawler_by_links.py "$PLATFORM" "$VIDEO_LINKS" "$MAX_COMMENTS" "$ENABLE_SUB_COMMENTS" "$ENABLE_VIDEO_DOWNLOAD"
+        python run_crawler_by_links.py "$PLATFORM" "$VIDEO_LINKS" "$MAX_COMMENTS" "$ENABLE_SUB_COMMENTS" "$ENABLE_VIDEO_DOWNLOAD" "$ENABLE_IMAGE_DOWNLOAD"
     - name: Package data files
       if: always()
       run: |

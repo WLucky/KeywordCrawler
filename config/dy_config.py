@@ -27,6 +27,9 @@ TARGET_TIME_RANGE_DAYS = 0
 # Enable Douyin video download (default: True)
 ENABLE_DY_VIDEO_DOWNLOAD = True
 
+# Maximum number of images to download per aweme. Set to 0 for unlimited.
+DY_MAX_IMAGES_COUNT = 2
+
 # Specify DY video URL list (supports multiple formats)
 # Supported formats:
 # 1. Full video URL: "https://www.douyin.com/video/7525538910311632128"

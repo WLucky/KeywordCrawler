@@ -150,9 +150,9 @@ ENABLE_BILI_VIDEO = True
 ENABLE_XHS_VIDEO = True
 ENABLE_WB_VIDEO = False  # Weibo has no videos
 
-# Unified image download switch for Xiaohongshu and Weibo (works together with
-# XHS_MAX_IMAGES_COUNT / WEIBO_MAX_IMAGES_COUNT to control per-note image limits)
-ENABLE_XHS_WB_IMAGE = True
+# Unified image download switch for all platforms (works together with
+# DY_MAX_IMAGES_COUNT / XHS_MAX_IMAGES_COUNT / WEIBO_MAX_IMAGES_COUNT to control per-note image limits)
+ENABLE_IMAGE_DOWNLOAD = True
 
 # Whether to enable comment crawling mode. Comment crawling is enabled by default.
 ENABLE_GET_COMMENTS = True

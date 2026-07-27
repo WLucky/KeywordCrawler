@@ -524,14 +524,21 @@ class DouYinCrawler(AbstractCrawler):
         try:
             if not config.ENABLE_GET_MEIDAS:
                 return
+            if not getattr(config, 'ENABLE_IMAGE_DOWNLOAD', True):
+                utils.logger.info(f"[DouYinCrawler.get_aweme_images] 抖音图片下载已关闭（ENABLE_IMAGE_DOWNLOAD=False）")
+                return
             aweme_id = aweme_item.get("aweme_id")
             # List of note urls. If it is a short video type, an empty list will be returned.
             note_download_url: List[str] = douyin_store._extract_note_image_list(aweme_item)
 
             if not note_download_url:
                 return
+            max_images = getattr(config, 'DY_MAX_IMAGES_COUNT', 2)
             picNum = 0
             for url in note_download_url:
+                if max_images > 0 and picNum >= max_images:
+                    utils.logger.info(f"[DouYinCrawler.get_aweme_images] aweme_id: {aweme_id} 已达到图片下载上限 {max_images}，停止下载")
+                    break
                 try:
                     if not url:
                         continue

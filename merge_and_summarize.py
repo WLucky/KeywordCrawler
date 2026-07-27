@@ -45,6 +45,42 @@ def merge_image_configs(artifacts_dir):
     else:
         print("未找到任何图片配置文件，跳过合并")
 
+def merge_video_configs(artifacts_dir):
+    """
+    合并多个平台的 video_config.json 文件
+    
+    Args:
+        artifacts_dir: artifacts 目录路径
+    """
+    merged_videos = {}
+    
+    for platform_dir in artifacts_dir.glob('data-*'):
+        video_config_path = platform_dir / 'data' / 'video' / 'video_config.json'
+        if not video_config_path.exists():
+            video_config_path = platform_dir / 'video' / 'video_config.json'
+        
+        if video_config_path.exists():
+            try:
+                with open(video_config_path, 'r', encoding='utf-8') as f:
+                    config = json.load(f)
+                    if isinstance(config, dict):
+                        merged_videos.update(config)
+                print(f"已合并 {platform_dir.name} 的视频配置 ({len(config)} 条记录)")
+            except Exception as e:
+                print(f"合并 {platform_dir.name} 视频配置失败: {str(e)}")
+    
+    if merged_videos:
+        data_dir = Path('data')
+        video_dir = data_dir / 'video'
+        video_dir.mkdir(parents=True, exist_ok=True)
+        
+        output_path = video_dir / 'video_config.json'
+        with open(output_path, 'w', encoding='utf-8') as f:
+            json.dump(merged_videos, f, ensure_ascii=False, indent=2)
+        print(f"已生成合并后的视频配置: {output_path} (共 {len(merged_videos)} 条记录)")
+    else:
+        print("未找到任何视频配置文件，跳过合并")
+
 def merge_data_directories(artifacts_dir):
     """
     合并所有平台的数据目录
@@ -126,6 +162,8 @@ def main():
     merge_data_directories(artifacts_dir)
     
     merge_image_configs(artifacts_dir)
+    
+    merge_video_configs(artifacts_dir)
     
     from run_crawler import generate_video_play_markdown, generate_config_json
     

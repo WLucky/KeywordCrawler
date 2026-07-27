@@ -554,8 +554,8 @@ class XiaoHongShuCrawler(AbstractCrawler):
         """
         if not config.ENABLE_GET_MEIDAS:
             return
-        if not getattr(config, 'ENABLE_XHS_WB_IMAGE', True):
-            utils.logger.info(f"[XiaoHongShuCrawler.get_note_images] 小红书图片下载已关闭（ENABLE_XHS_WB_IMAGE=False）")
+        if not getattr(config, 'ENABLE_IMAGE_DOWNLOAD', True):
+            utils.logger.info(f"[XiaoHongShuCrawler.get_note_images] 小红书图片下载已关闭（ENABLE_IMAGE_DOWNLOAD=False）")
             return
         note_id = note_item.get("note_id")
         image_list: List[Dict] = note_item.get("image_list", [])

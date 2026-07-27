@@ -41,7 +41,7 @@ name: 多平台关键词检索（定时调度版）
 #     ├── ENABLE_DY_VIDEO      : 抖音视频下载(定时版默认关闭)
 #     ├── ENABLE_BILI_VIDEO    : B站视频下载(定时版默认关闭)
 #     ├── ENABLE_XHS_VIDEO     : 小红书视频下载(定时版默认关闭)
-#     ├── ENABLE_XHS_WB_IMAGE  : 小红书/微博图片下载(默认开启)
+#    ├── ENABLE_IMAGE_DOWNLOAD  : 各平台图片下载(抖音/小红书/微博,默认开启)
 #     ├── ENABLE_TAVILY_IMG    : Tavily 图片下载(默认开启)
 #     └── ENABLE_SUB_COMMENTS  : 二级评论抓取(默认关闭,控制评论总量)
 #
@@ -105,7 +105,7 @@ on:
 # ENABLE_DY/BILI/XHS/WB/TAVILY : 控制各平台是否启用
 # === 媒体下载开关 ===
 # ENABLE_*_VIDEO      : 各平台视频下载(定时版默认全关,省时长/带宽)
-# ENABLE_XHS_WB_IMAGE : 小红书/微博图片下载
+# ENABLE_IMAGE_DOWNLOAD : 各平台图片下载(抖音/小红书/微博)
 # ENABLE_TAVILY_IMG   : Tavily 图片下载
 # ENABLE_SUB_COMMENTS : 二级评论(默认关,控制评论总量)
 # ===========================================================================
@@ -128,7 +128,7 @@ env:
   ENABLE_DY_VIDEO: 'false'            # 抖音视频下载(定时版默认关闭,省时长/带宽)
   ENABLE_BILI_VIDEO: 'false'          # B 站视频下载(定时版默认关闭)
   ENABLE_XHS_VIDEO: 'false'           # 小红书视频下载(定时版默认关闭)
-  ENABLE_XHS_WB_IMAGE: 'true'         # 小红书/微博图片下载
+  ENABLE_IMAGE_DOWNLOAD: 'true'         # 各平台图片下载(抖音/小红书/微博)
   ENABLE_TAVILY_IMG: 'true'           # Tavily 图片下载
   ENABLE_SUB_COMMENTS: 'false'        # 二级评论抓取(默认关闭,控制评论总量)
 
@@ -176,7 +176,7 @@ jobs:
           echo "  抖音视频(ENABLE_DY_VIDEO): ${ENABLE_DY_VIDEO}"
           echo "  B站视频(ENABLE_BILI_VIDEO): ${ENABLE_BILI_VIDEO}"
           echo "  小红书视频(ENABLE_XHS_VIDEO): ${ENABLE_XHS_VIDEO}"
-          echo "  小红书/微博图片(ENABLE_XHS_WB_IMAGE): ${ENABLE_XHS_WB_IMAGE}"
+          echo "  各平台图片(ENABLE_IMAGE_DOWNLOAD): ${ENABLE_IMAGE_DOWNLOAD}"
           echo "  Tavily 图片(ENABLE_TAVILY_IMG): ${ENABLE_TAVILY_IMG}"
           echo "  二级评论(ENABLE_SUB_COMMENTS): ${ENABLE_SUB_COMMENTS}"
           echo "================================================="
@@ -316,7 +316,7 @@ jobs:
         fi
     - name: Run crawler for ${{ matrix.platform }}
       run: |
-        timeout 19800 python run_crawler.py "${{ matrix.platform }}" "${KEYWORDS}" "${TIME_TYPE}" "${MAX_NOTES}" "${MAX_COMMENTS}" "${ENABLE_SUB_COMMENTS}" "${ENABLE_TAVILY_IMG}" "${MAX_IMAGES}" "${ENABLE_DY_VIDEO}" "${ENABLE_BILI_VIDEO}" "${ENABLE_XHS_VIDEO}" "${ENABLE_XHS_WB_IMAGE}" || echo "⚠️ 平台 ${{ matrix.platform }} 爬虫超时或失败,将尝试打包已采集的数据"
+        timeout 19800 python run_crawler.py "${{ matrix.platform }}" "${KEYWORDS}" "${TIME_TYPE}" "${MAX_NOTES}" "${MAX_COMMENTS}" "${ENABLE_SUB_COMMENTS}" "${ENABLE_TAVILY_IMG}" "${MAX_IMAGES}" "${ENABLE_DY_VIDEO}" "${ENABLE_BILI_VIDEO}" "${ENABLE_XHS_VIDEO}" "${ENABLE_IMAGE_DOWNLOAD}" || echo "⚠️ 平台 ${{ matrix.platform }} 爬虫超时或失败,将尝试打包已采集的数据"
     - name: Diagnose crawler output
       if: always()
       run: |
