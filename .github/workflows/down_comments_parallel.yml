@@ -256,7 +256,7 @@ jobs:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   merge_and_release:
-    needs: crawl
+    needs: [prepare, crawl]
     runs-on: ubuntu-latest
     
     steps:
