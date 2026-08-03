@@ -51,6 +51,13 @@ jobs:
 
     steps:
     - uses: actions/checkout@v5
+    - name: Record execution timestamp
+      run: |
+        # 在执行开始时即确定日期,避免运行跨天后打包步骤取到次日日期导致命名不一致
+        echo "EXEC_DATE=$(TZ="Asia/Shanghai" date +'%Y%m%d')" >> $GITHUB_ENV
+        echo "EXEC_HOUR=$(TZ="Asia/Shanghai" date +'%H')" >> $GITHUB_ENV
+        echo "EXEC_DATE_MD=$(TZ="Asia/Shanghai" date +'%m-%d')" >> $GITHUB_ENV
+        echo "执行起始时间(上海): $(TZ="Asia/Shanghai" date +'%Y-%m-%d %H:%M:%S')"
     - name: Set up Python 3.11
      - uses: actions/setup-python@v6
       with:
@@ -113,10 +120,11 @@ jobs:
       if: always()
       run: |
         export LC_ALL=C.UTF-8
-        
-        DATE=$(TZ="Asia/Shanghai" date +'%Y%m%d')
-        RUN_HOUR=$(TZ="Asia/Shanghai" date +'%H')
-        RUN_DATE_MD=$(TZ="Asia/Shanghai" date +'%m-%d')
+
+        # 使用执行开始时记录的日期,避免运行跨天后打包步骤取到次日日期
+        DATE="${EXEC_DATE}"
+        RUN_HOUR="${EXEC_HOUR}"
+        RUN_DATE_MD="${EXEC_DATE_MD}"
         ZIP_TIME="${DATE}_${RUN_HOUR}"
         
         echo "RELEASE_NAME=视频评论_${RUN_DATE_MD}_${RUN_HOUR}" >> $GITHUB_ENV

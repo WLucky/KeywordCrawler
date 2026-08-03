@@ -92,8 +92,19 @@ jobs:
     outputs:
       platforms_json: ${{ steps.generate-matrix.outputs.platforms_json }}
       platforms_str: ${{ steps.generate-matrix.outputs.platforms_str }}
-    
+      exec_date: ${{ steps.record-time.outputs.exec_date }}
+      exec_hour: ${{ steps.record-time.outputs.exec_hour }}
+      exec_date_md: ${{ steps.record-time.outputs.exec_date_md }}
+
     steps:
+      - name: Record execution timestamp
+        id: record-time
+        run: |
+          # 在 prepare 阶段(整次执行起点)即确定日期,避免运行跨天后打包步骤取到次日日期
+          echo "exec_date=$(TZ="Asia/Shanghai" date +'%Y%m%d')" >> "$GITHUB_OUTPUT"
+          echo "exec_hour=$(TZ="Asia/Shanghai" date +'%H')" >> "$GITHUB_OUTPUT"
+          echo "exec_date_md=$(TZ="Asia/Shanghai" date +'%m-%d')" >> "$GITHUB_OUTPUT"
+          echo "执行起始时间(上海): $(TZ="Asia/Shanghai" date +'%Y-%m-%d %H:%M:%S')"
       - name: Generate platform matrix
         id: generate-matrix
         run: |
@@ -302,9 +313,10 @@ jobs:
         
         KEYWORDS="${{ github.event.inputs.keywords }}"
         SANITIZED_KEYWORDS=$(echo "$KEYWORDS" | tr ',' '_' | tr ' ' '_' | tr '/' '_')
-        DATE=$(TZ="Asia/Shanghai" date +'%Y%m%d')
-        RUN_HOUR=$(TZ="Asia/Shanghai" date +'%H')
-        RUN_DATE_MD=$(TZ="Asia/Shanghai" date +'%m-%d')
+        # 使用 prepare 阶段(执行起点)记录的日期,避免运行跨天后打包步骤取到次日日期
+        DATE="${{ needs.prepare.outputs.exec_date }}"
+        RUN_HOUR="${{ needs.prepare.outputs.exec_hour }}"
+        RUN_DATE_MD="${{ needs.prepare.outputs.exec_date_md }}"
         ZIP_TIME="${DATE}_${RUN_HOUR}"
         
         echo "RELEASE_NAME=${SANITIZED_KEYWORDS}_${RUN_DATE_MD}_${RUN_HOUR}" >> $GITHUB_ENV

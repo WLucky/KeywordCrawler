@@ -147,6 +147,7 @@ jobs:
       should_run: ${{ steps.check.outputs.should_run }}
       run_hour: ${{ steps.check.outputs.run_hour }}
       run_date: ${{ steps.check.outputs.run_date }}
+      run_date_yyyymmdd: ${{ steps.check.outputs.run_date_yyyymmdd }}
 
     steps:
       - name: Get schedule time info
@@ -185,6 +186,7 @@ jobs:
           BJ_HOUR=$(TZ="Asia/Shanghai" date +'%H')
           BJ_MINUTE=$(TZ="Asia/Shanghai" date +'%M')
           BJ_DATE=$(TZ="Asia/Shanghai" date +'%m-%d')
+          BJ_DATE_YYYYMMDD=$(TZ="Asia/Shanghai" date +'%Y%m%d')
 
           BJ_HOUR_NUM=$((10#$BJ_HOUR))
           BJ_MINUTE_NUM=$((10#$BJ_MINUTE))
@@ -202,6 +204,7 @@ jobs:
           echo "should_run=true" >> "$GITHUB_OUTPUT"
           echo "run_hour=$RUN_HOUR" >> "$GITHUB_OUTPUT"
           echo "run_date=$BJ_DATE" >> "$GITHUB_OUTPUT"
+          echo "run_date_yyyymmdd=$BJ_DATE_YYYYMMDD" >> "$GITHUB_OUTPUT"
 
   prepare:
     needs: check
@@ -427,7 +430,10 @@ jobs:
         RUN_HOUR="${{ needs.check.outputs.run_hour }}"
         RUN_DATE_MD="${{ needs.check.outputs.run_date }}"
         # 调度日期(YYYYMMDD),与 check job 的 run_date 同一天,用于 data zip 命名
-        DATE=$(TZ="Asia/Shanghai" date +'%Y%m%d')
+        # 必须取执行起点(check job)记录的日期,否则运行跨天后 DATE 会变成次日,
+        # 与起点的 RUN_HOUR 拼接出错误时间戳(如起点 07-18 23:50,打包在 07-19 00:10
+        # → 原 bug 会得到 20260719_23)
+        DATE="${{ needs.check.outputs.run_date_yyyymmdd }}"
         # data zip 时间戳: 调度日期_调度时间点(示例: 20260718_06)
         ZIP_TIME="${DATE}_${RUN_HOUR}"
 
