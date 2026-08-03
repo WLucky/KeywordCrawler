@@ -59,7 +59,7 @@ jobs:
         echo "EXEC_DATE_MD=$(TZ="Asia/Shanghai" date +'%m-%d')" >> $GITHUB_ENV
         echo "执行起始时间(上海): $(TZ="Asia/Shanghai" date +'%Y-%m-%d %H:%M:%S')"
     - name: Set up Python 3.11
-     - uses: actions/setup-python@v6
+      uses: actions/setup-python@v6
       with:
         python-version: "3.11"
     - name: Install dependencies

@@ -402,7 +402,6 @@ class ExcelStoreBase(AbstractStore):
                 ts = ts // 1000
             return datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M:%S")
         except Exception as e:
-            utils.logger.error(f"[_timestamp_to_datetime] Failed to convert timestamp {timestamp}: {e}")
             return str(timestamp)
 
     def _map_columns(self, item: Dict, mapping: Dict) -> Dict:
