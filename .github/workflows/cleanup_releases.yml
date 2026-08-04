@@ -177,16 +177,16 @@ jobs:
 
         # 遍历所有 releases
         for release in releases:
-            # 获取 release 创建时间
-            created_at = datetime.fromisoformat(release['created_at'].replace('Z', '+00:00'))
-            
             # 跳过 draft 和 prerelease
             if release['draft'] or release['prerelease']:
                 kept_count += 1
                 continue
 
+            # 获取 release 发布时间（draft/prerelease 已跳过，published_at 一定有值）
+            published_at = datetime.fromisoformat(release['published_at'].replace('Z', '+00:00'))
+
             # 判断是否过期
-            if created_at < cutoff_date:
+            if published_at < cutoff_date:
                 # 删除 release
                 url = release['url']
                 stdout, stderr, returncode, http_code = run_command(
@@ -219,10 +219,14 @@ jobs:
         # 构建保留的 release tag 名称集合（原始 releases 减去已删除的）
         release_tag_names = set()
         for release in releases:
-            created_at = datetime.fromisoformat(release['created_at'].replace('Z', '+00:00'))
-            # 保留非过期的 releases 的 tag，以及 draft/prerelease 的 tags
-            if release['draft'] or release['prerelease'] or created_at >= cutoff_date:
+            # 保留 draft/prerelease 的 tags（其 published_at 可能为 None）
+            if release['draft'] or release['prerelease']:
                 release_tag_names.add(release['tag_name'])
+            elif release.get('published_at'):
+                # 保留非过期 releases 的 tag
+                published_at = datetime.fromisoformat(release['published_at'].replace('Z', '+00:00'))
+                if published_at >= cutoff_date:
+                    release_tag_names.add(release['tag_name'])
         
         # 统计变量
         total_tags = len(tags)
