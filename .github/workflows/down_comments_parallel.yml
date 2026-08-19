@@ -46,12 +46,12 @@ on:
         description: '单视频评论采集上限'
         required: true
         type: number
-        default: 8000
+        default: 2000
       enable_sub_comments:
         description: '是否启用二级评论'
         required: true
         type: boolean
-        default: true
+        default: false
       enable_tavily_img:
         description: 'Tavily图片下载'
         required: true
@@ -76,7 +76,7 @@ on:
         description: '各平台图片下载（抖音/小红书/微博）'
         required: true
         type: boolean
-        default: true
+        default: false
       max_images_per_result:
         description: 'Tavily每个搜索结果最多下载的图片数'
         required: true
