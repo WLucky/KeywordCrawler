@@ -265,10 +265,11 @@ class BilibiliClient(AbstractApiClient, ProxyRefreshMixin):
             if content_length == 0:
                 return await self._simple_download(client, url, timeout)
             
-            # 如果文件超过最大限制，跳过下载
-            if content_length > MAX_VIDEO_SIZE:
-                utils.logger.warning(f"[BilibiliClient._download_large_file] File size {content_length / (1024*1024):.2f}MB exceeds max size {MAX_VIDEO_SIZE / (1024*1024):.0f}MB, skipping download")
-                return None
+            # 已取消视频下载大小限制（原有机制保留，需要恢复时取消下方注释即可）
+            # # 如果文件超过最大限制，跳过下载
+            # if content_length > MAX_VIDEO_SIZE:
+            #     utils.logger.warning(f"[BilibiliClient._download_large_file] File size {content_length / (1024*1024):.2f}MB exceeds max size {MAX_VIDEO_SIZE / (1024*1024):.0f}MB, skipping download")
+            #     return None
             
             # 如果文件较小，直接下载
             if content_length < chunk_size:
