@@ -12,7 +12,7 @@ on:
         description: '保留最近多少天的release和workflow runs'
         required: true
         type: number
-        default: 4
+        default: 10
 
 permissions:
   contents: write
