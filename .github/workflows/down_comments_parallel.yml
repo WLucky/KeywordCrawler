@@ -27,11 +27,10 @@ on:
         description: 'Tavily聚合引擎'
         required: true
         type: boolean
-        default: true
+        default: false
       keywords:
         description: '请填写搜索关键词（英文逗号分隔多个关键词）'
         required: true
-        default: '比亚迪'
       time_type:
         description: '输入时间范围（天数），0表示不限，例如：0=全部时间，1=最近一天，7=最近一周，30=最近一个月，180=最近半年'
         required: true
@@ -41,12 +40,12 @@ on:
         description: '爬取视频数量（每个关键词、每个平台）'
         required: true
         type: number
-        default: 15
+        default: 5
       max_comments:
         description: '单视频评论采集上限'
         required: true
         type: number
-        default: 2000
+        default: 1000
       enable_sub_comments:
         description: '是否启用二级评论'
         required: true
@@ -56,12 +55,12 @@ on:
         description: 'Tavily图片下载'
         required: true
         type: boolean
-        default: true
+        default: false
       enable_dy_video:
         description: '抖音视频下载'
         required: true
         type: boolean
-        default: true
+        default: false
       enable_bili_video:
         description: 'B站视频下载'
         required: true

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 
 # Tavily API 配置
-TAVILY_API_KEY = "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"
+TAVILY_API_KEY = ""
 
 # 搜索深度：basic 或 advanced
 SEARCH_DEPTH = "advanced"
